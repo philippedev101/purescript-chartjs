@@ -1,0 +1,25 @@
+package:
+  name: chartjs
+  dependencies:
+    - aff
+    - argonaut-core
+    - arrays
+    - effect
+    - foldable-traversable
+    - integers
+    - foreign-object
+    - halogen
+    - maybe
+    - prelude
+    - refs
+    - tuples
+    - web-html
+  test:
+    main: Test.Main
+    dependencies:
+      - assert
+      - console
+
+workspace:
+  packageSet:
+    registry: 73.3.0
