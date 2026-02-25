@@ -2,7 +2,7 @@
   "workspace": {
     "packages": {
       "chartjs": {
-        "path": "core",
+        "path": "./",
         "core": {
           "dependencies": [
             {
@@ -45,37 +45,6 @@
             "assert",
             "console"
           ]
-        }
-      },
-      "chartjs-halogen": {
-        "path": "halogen",
-        "core": {
-          "dependencies": [
-            {
-              "aff": ">=8.0.0 <9.0.0"
-            },
-            {
-              "chartjs": "*"
-            },
-            {
-              "effect": ">=4.0.0 <5.0.0"
-            },
-            {
-              "exceptions": ">=6.1.0 <7.0.0"
-            },
-            {
-              "halogen": ">=7.0.0 <8.0.0"
-            },
-            {
-              "maybe": ">=6.0.0 <7.0.0"
-            },
-            {
-              "prelude": ">=6.0.2 <7.0.0"
-            }
-          ]
-        },
-        "test": {
-          "dependencies": []
         }
       }
     },
@@ -674,27 +643,6 @@
     "extra_packages": {}
   },
   "packages": {
-    "aff": {
-      "type": "registry",
-      "version": "8.0.0",
-      "integrity": "sha256-9BRIrSdRoYybfiUmBqgKJ66cPqxYHb277bVWQMn/9sg=",
-      "dependencies": [
-        "control",
-        "datetime",
-        "effect",
-        "either",
-        "exceptions",
-        "functions",
-        "newtype",
-        "parallel",
-        "partial",
-        "prelude",
-        "st",
-        "tailrec",
-        "transformers",
-        "unsafe-coerce"
-      ]
-    },
     "argonaut-core": {
       "type": "registry",
       "version": "7.0.0",
@@ -754,20 +702,6 @@
         "newtype",
         "prelude",
         "tuples"
-      ]
-    },
-    "catenable-lists": {
-      "type": "registry",
-      "version": "7.0.0",
-      "integrity": "sha256-7+i/MHBLIRh604iCNT4ENWRWE/wuHIotER4kpdX9Ve0=",
-      "dependencies": [
-        "control",
-        "foldable-traversable",
-        "lists",
-        "maybe",
-        "prelude",
-        "tuples",
-        "unfoldable"
       ]
     },
     "console": {
@@ -843,23 +777,6 @@
         "prelude",
         "tuples",
         "type-equality"
-      ]
-    },
-    "dom-indexed": {
-      "type": "registry",
-      "version": "13.0.0",
-      "integrity": "sha256-Tr9uDQdmKN4TUGMg1/4KzsVu5zPa8OqKB4N6/S2a8vU=",
-      "dependencies": [
-        "datetime",
-        "media-types",
-        "prelude",
-        "strings",
-        "web-clipboard",
-        "web-events",
-        "web-html",
-        "web-pointerevents",
-        "web-touchevents",
-        "web-uievents"
       ]
     },
     "effect": {
@@ -971,54 +888,6 @@
         "unsafe-coerce"
       ]
     },
-    "fork": {
-      "type": "registry",
-      "version": "6.0.0",
-      "integrity": "sha256-0keBVeZZg1eCZEy/En1CohVW829gQUqKtqBNIRa93/A=",
-      "dependencies": [
-        "aff",
-        "prelude",
-        "transformers"
-      ]
-    },
-    "free": {
-      "type": "registry",
-      "version": "7.1.0",
-      "integrity": "sha256-tUBInfUpRQEw4u94GWcYW7EYdmSdDHSRn88a+C0eltU=",
-      "dependencies": [
-        "catenable-lists",
-        "control",
-        "distributive",
-        "either",
-        "exists",
-        "foldable-traversable",
-        "invariant",
-        "lazy",
-        "maybe",
-        "prelude",
-        "tailrec",
-        "transformers",
-        "tuples",
-        "unsafe-coerce"
-      ]
-    },
-    "freeap": {
-      "type": "registry",
-      "version": "7.0.0",
-      "integrity": "sha256-e7SiV9rg+rVARsU9cxA/02sps7ubogvVgYwj8nWosX4=",
-      "dependencies": [
-        "const",
-        "either",
-        "gen",
-        "lists",
-        "newtype",
-        "nonempty",
-        "prelude",
-        "tailrec",
-        "tuples",
-        "unsafe-coerce"
-      ]
-    },
     "functions": {
       "type": "registry",
       "version": "6.0.0",
@@ -1064,92 +933,6 @@
         "unfoldable"
       ]
     },
-    "halogen": {
-      "type": "registry",
-      "version": "7.0.0",
-      "integrity": "sha256-YrUm27QEiE1DyGaGJ5MNLVg4H/P3gnX/NVv1gRtWjB4=",
-      "dependencies": [
-        "aff",
-        "bifunctors",
-        "console",
-        "control",
-        "dom-indexed",
-        "effect",
-        "either",
-        "exceptions",
-        "foldable-traversable",
-        "foreign",
-        "fork",
-        "free",
-        "freeap",
-        "functions",
-        "halogen-subscriptions",
-        "halogen-vdom",
-        "lazy",
-        "lists",
-        "maybe",
-        "media-types",
-        "newtype",
-        "ordered-collections",
-        "parallel",
-        "prelude",
-        "profunctor",
-        "refs",
-        "strings",
-        "tailrec",
-        "transformers",
-        "tuples",
-        "unfoldable",
-        "unsafe-coerce",
-        "unsafe-reference",
-        "web-clipboard",
-        "web-dom",
-        "web-events",
-        "web-file",
-        "web-html",
-        "web-touchevents",
-        "web-uievents"
-      ]
-    },
-    "halogen-subscriptions": {
-      "type": "registry",
-      "version": "2.0.0",
-      "integrity": "sha256-1eBtVZENgGtKuOY9H0iuYD3dO1CSqmOIyhYe4OhypOU=",
-      "dependencies": [
-        "arrays",
-        "contravariant",
-        "control",
-        "effect",
-        "foldable-traversable",
-        "maybe",
-        "prelude",
-        "refs",
-        "safe-coerce",
-        "unsafe-reference"
-      ]
-    },
-    "halogen-vdom": {
-      "type": "registry",
-      "version": "8.0.0",
-      "integrity": "sha256-jk6aj/tH630skFVk6mB5Q+0g2zb897KX72T63fJhJ2Y=",
-      "dependencies": [
-        "arrays",
-        "bifunctors",
-        "effect",
-        "foreign",
-        "foreign-object",
-        "functions",
-        "maybe",
-        "newtype",
-        "nullable",
-        "prelude",
-        "refs",
-        "tuples",
-        "unsafe-coerce",
-        "web-dom",
-        "web-events"
-      ]
-    },
     "identity": {
       "type": "registry",
       "version": "6.0.0",
@@ -1192,20 +975,6 @@
         "functions",
         "integers",
         "maybe",
-        "prelude"
-      ]
-    },
-    "js-promise": {
-      "type": "registry",
-      "version": "1.0.0",
-      "integrity": "sha256-u+6+ofIwT5XhT2fbMu4dShwkyWGfPRt9642Cnzw/Wvk=",
-      "dependencies": [
-        "effect",
-        "exceptions",
-        "foldable-traversable",
-        "functions",
-        "maybe",
-        "newtype",
         "prelude"
       ]
     },
@@ -1329,24 +1098,6 @@
       "dependencies": [
         "newtype",
         "prelude"
-      ]
-    },
-    "parallel": {
-      "type": "registry",
-      "version": "7.0.0",
-      "integrity": "sha256-bAGpVhrFz2IyHkA4MR7+tE/19FZ7dzYBdYPgK5svkqw=",
-      "dependencies": [
-        "control",
-        "effect",
-        "either",
-        "foldable-traversable",
-        "functors",
-        "maybe",
-        "newtype",
-        "prelude",
-        "profunctor",
-        "refs",
-        "transformers"
       ]
     },
     "partial": {
@@ -1508,30 +1259,6 @@
       "integrity": "sha256-0L1QsaY20OILjfU5TV72d3U/tSjhmL9hJ32WMp857Lk=",
       "dependencies": []
     },
-    "unsafe-reference": {
-      "type": "registry",
-      "version": "5.0.0",
-      "integrity": "sha256-ttSJTQUnK8AK2eGOsfRxLUJEDPL6pnmExjbiOqfwC6I=",
-      "dependencies": [
-        "prelude"
-      ]
-    },
-    "web-clipboard": {
-      "type": "registry",
-      "version": "6.0.0",
-      "integrity": "sha256-3CV0txwKddLoj8qBrRjUWbiX0M8+rnOpi1iApr5PEb0=",
-      "dependencies": [
-        "effect",
-        "functions",
-        "js-promise",
-        "maybe",
-        "nullable",
-        "prelude",
-        "unsafe-coerce",
-        "web-events",
-        "web-html"
-      ]
-    },
     "web-dom": {
       "type": "registry",
       "version": "6.0.0",
@@ -1608,21 +1335,6 @@
         "web-storage"
       ]
     },
-    "web-pointerevents": {
-      "type": "registry",
-      "version": "2.0.0",
-      "integrity": "sha256-mQbm1V36u3It2WdYMAXtzLBJl3uRAhN4BjeZTw3LWN8=",
-      "dependencies": [
-        "effect",
-        "maybe",
-        "prelude",
-        "unsafe-coerce",
-        "web-dom",
-        "web-events",
-        "web-html",
-        "web-uievents"
-      ]
-    },
     "web-storage": {
       "type": "registry",
       "version": "5.0.0",
@@ -1634,35 +1346,6 @@
         "prelude",
         "unsafe-coerce",
         "web-events"
-      ]
-    },
-    "web-touchevents": {
-      "type": "registry",
-      "version": "4.0.0",
-      "integrity": "sha256-H02c53BJlHDlAgogj/x8bM7PagJjhMMrMPYy9I7Rf0s=",
-      "dependencies": [
-        "functions",
-        "maybe",
-        "nullable",
-        "prelude",
-        "unsafe-coerce",
-        "web-events",
-        "web-uievents"
-      ]
-    },
-    "web-uievents": {
-      "type": "registry",
-      "version": "5.0.0",
-      "integrity": "sha256-yh9uVLIGu8wE1+jwLehtfsRfR1eyiShhIMMhBPqKybE=",
-      "dependencies": [
-        "effect",
-        "enums",
-        "maybe",
-        "nullable",
-        "prelude",
-        "unsafe-coerce",
-        "web-events",
-        "web-html"
       ]
     }
   }
