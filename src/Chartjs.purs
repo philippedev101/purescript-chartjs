@@ -1,5 +1,6 @@
 module Chartjs
   ( component
+  , Output(..)
   , module Chartjs.Types
   , module Chartjs.Config
   , module Chartjs.FFI
@@ -14,12 +15,16 @@ import Chartjs.Colors (ColorStop, createLinearGradient, createRadialGradient, cr
 import Chartjs.Config (toChartJsConfig)
 import Chartjs.FFI (ChartInstance, createChart, updateChart, destroyChart, createChartWithCallbacks, updateChartWithCallbacks)
 import Chartjs.Types (ChartConfig, ChartOptions, ChartType(..), Dataset, ParsingConfig, Color(..), CanvasGradient, CanvasPattern, css, chartTypeToString, defaultConfig, defaultDataset, defaultOptions, defaultParsingConfig)
+import Data.Either (Either(..))
 import Data.Maybe (Maybe(..))
 import Effect.Aff.Class (class MonadAff)
 import Effect.Class (liftEffect)
+import Effect.Exception (message, try)
 import Halogen as H
 import Halogen.HTML as HH
 import Halogen.HTML.Properties as HP
+
+data Output = ChartError String
 
 type State =
   { config :: ChartConfig
@@ -35,7 +40,7 @@ data Action
 canvasRef :: H.RefLabel
 canvasRef = H.RefLabel "chartjs-canvas"
 
-component :: forall query output m. MonadAff m => H.Component query ComponentInput output m
+component :: forall query m. MonadAff m => H.Component query ComponentInput Output m
 component =
   H.mkComponent
     { initialState: \input -> { config: input.config, callbacks: input.callbacks, chart: Nothing }
@@ -52,7 +57,7 @@ render :: forall m. State -> H.ComponentHTML Action () m
 render _ =
   HH.canvas [ HP.ref canvasRef ]
 
-handleAction :: forall output m. MonadAff m => Action -> H.HalogenM State Action () output m Unit
+handleAction :: forall m. MonadAff m => Action -> H.HalogenM State Action () Output m Unit
 handleAction = case _ of
   Initialize -> do
     st <- H.get
@@ -61,12 +66,14 @@ handleAction = case _ of
       Nothing -> pure unit
       Just el -> do
         let json = toChartJsConfig st.config
-        inst <-
+        result <- liftEffect $ try $
           if hasOverlays st.callbacks st.config then
-            liftEffect $ createChartWithCallbacks el json (buildOverlays st.callbacks st.config)
+            createChartWithCallbacks el json (buildOverlays st.callbacks st.config)
           else
-            liftEffect $ createChart el json
-        H.modify_ _ { chart = Just inst }
+            createChart el json
+        case result of
+          Right inst -> H.modify_ _ { chart = Just inst }
+          Left err -> H.raise (ChartError (message err))
 
   Receive input -> do
     H.modify_ _ { config = input.config, callbacks = input.callbacks }
@@ -75,10 +82,14 @@ handleAction = case _ of
       Nothing -> pure unit
       Just inst -> do
         let json = toChartJsConfig input.config
-        if hasOverlays input.callbacks input.config then
-          liftEffect $ updateChartWithCallbacks inst json (buildOverlays input.callbacks input.config)
-        else
-          liftEffect $ updateChart inst json
+        result <- liftEffect $ try $
+          if hasOverlays input.callbacks input.config then
+            updateChartWithCallbacks inst json (buildOverlays input.callbacks input.config)
+          else
+            updateChart inst json
+        case result of
+          Right _ -> pure unit
+          Left err -> H.raise (ChartError (message err))
 
   Finalize -> do
     mInst <- H.gets _.chart

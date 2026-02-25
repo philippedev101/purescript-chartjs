@@ -5,6 +5,7 @@ package:
     - argonaut-core
     - arrays
     - effect
+    - exceptions
     - foldable-traversable
     - foreign
     - integers

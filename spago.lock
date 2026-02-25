@@ -9,6 +9,7 @@
             "argonaut-core",
             "arrays",
             "effect",
+            "exceptions",
             "foldable-traversable",
             "foreign",
             "foreign-object",
