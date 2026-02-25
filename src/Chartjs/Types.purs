@@ -26,6 +26,11 @@ module Chartjs.Types
   , Padding(..)
   , AnimationSetting(..)
   , ScaleDisplay(..)
+  -- Color
+  , Color(..)
+  , CanvasGradient
+  , CanvasPattern
+  , css
   -- Font
   , Font
   -- Dataset
@@ -92,6 +97,9 @@ module Chartjs.Types
   , defaultElementsConfig
   , defaultOptions
   , defaultConfig
+  -- Parsing
+  , ParsingConfig
+  , defaultParsingConfig
   -- Smart Constructors
   , single
   , perItem
@@ -464,6 +472,35 @@ derive instance Generic ScaleDisplay _
 instance Show ScaleDisplay where show = genericShow
 
 -- ============================================================================
+-- Color
+-- ============================================================================
+
+-- | Opaque type for a CanvasGradient object (from canvas 2D context).
+foreign import data CanvasGradient :: Type
+
+-- | Opaque type for a CanvasPattern object (from canvas 2D context).
+foreign import data CanvasPattern :: Type
+
+-- | A color value that Chart.js accepts: CSS string, gradient, or pattern.
+data Color
+  = CSSColor String
+  | GradientColor CanvasGradient
+  | PatternColor CanvasPattern
+
+instance Eq Color where
+  eq (CSSColor a) (CSSColor b) = a == b
+  eq _ _ = false
+
+instance Show Color where
+  show (CSSColor s) = "(CSSColor " <> show s <> ")"
+  show (GradientColor _) = "(GradientColor ...)"
+  show (PatternColor _) = "(PatternColor ...)"
+
+-- | Convenience constructor for CSS color strings.
+css :: String -> Color
+css = CSSColor
+
+-- ============================================================================
 -- Font
 -- ============================================================================
 
@@ -476,6 +513,15 @@ type Font =
   }
 
 -- ============================================================================
+-- Parsing
+-- ============================================================================
+
+type ParsingConfig =
+  { xAxisKey :: Maybe String
+  , yAxisKey :: Maybe String
+  }
+
+-- ============================================================================
 -- Dataset (comprehensive, all chart types unified)
 -- ============================================================================
 
@@ -483,9 +529,10 @@ type Dataset =
   { -- Core
     label :: String
   , "data" :: Array DataPoint
+  , parsing :: Maybe ParsingConfig
   -- Common styling
-  , backgroundColor :: Maybe (Indexable String)
-  , borderColor :: Maybe (Indexable String)
+  , backgroundColor :: Maybe (Indexable Color)
+  , borderColor :: Maybe (Indexable Color)
   , borderWidth :: Maybe (Indexable Number)
   , hidden :: Maybe Boolean
   , order :: Maybe Int
@@ -493,8 +540,8 @@ type Dataset =
   , clip :: Maybe Number
   , indexAxis :: Maybe Axis
   -- Hover (common)
-  , hoverBackgroundColor :: Maybe (Indexable String)
-  , hoverBorderColor :: Maybe (Indexable String)
+  , hoverBackgroundColor :: Maybe (Indexable Color)
+  , hoverBorderColor :: Maybe (Indexable Color)
   , hoverBorderWidth :: Maybe (Indexable Number)
   -- Line / Radar
   , fill :: Maybe Fill
@@ -515,15 +562,15 @@ type Dataset =
   -- Point properties (line, radar, scatter)
   , pointStyle :: Maybe (Indexable PointStyle)
   , pointRadius :: Maybe (Indexable Number)
-  , pointBackgroundColor :: Maybe (Indexable String)
-  , pointBorderColor :: Maybe (Indexable String)
+  , pointBackgroundColor :: Maybe (Indexable Color)
+  , pointBorderColor :: Maybe (Indexable Color)
   , pointBorderWidth :: Maybe (Indexable Number)
   , pointHitRadius :: Maybe (Indexable Number)
   , pointRotation :: Maybe (Indexable Number)
   -- Point hover
   , pointHoverRadius :: Maybe (Indexable Number)
-  , pointHoverBackgroundColor :: Maybe (Indexable String)
-  , pointHoverBorderColor :: Maybe (Indexable String)
+  , pointHoverBackgroundColor :: Maybe (Indexable Color)
+  , pointHoverBorderColor :: Maybe (Indexable Color)
   , pointHoverBorderWidth :: Maybe (Indexable Number)
   -- Bar
   , barPercentage :: Maybe Number
@@ -945,6 +992,7 @@ defaultDataset :: Dataset
 defaultDataset =
   { label: ""
   , "data": []
+  , parsing: Nothing
   , backgroundColor: Nothing
   , borderColor: Nothing
   , borderWidth: Nothing
@@ -1007,6 +1055,12 @@ defaultDataset =
   , drawActiveElementsOnTop: Nothing
   , xAxisID: Nothing
   , yAxisID: Nothing
+  }
+
+defaultParsingConfig :: ParsingConfig
+defaultParsingConfig =
+  { xAxisKey: Nothing
+  , yAxisKey: Nothing
   }
 
 defaultScaleTitleConfig :: ScaleTitleConfig

@@ -40,9 +40,10 @@ datasetToJson ds =
     [ -- Core
       Just (Tuple "label" (Json.fromString ds.label))
     , Just (Tuple "data" (Json.fromArray (map dataPointToJson ds."data")))
+    , opt "parsing" parsingToJson ds.parsing
     -- Common styling
-    , optI "backgroundColor" Json.fromString ds.backgroundColor
-    , optI "borderColor" Json.fromString ds.borderColor
+    , optI "backgroundColor" colorToJson ds.backgroundColor
+    , optI "borderColor" colorToJson ds.borderColor
     , optI "borderWidth" Json.fromNumber ds.borderWidth
     , optB "hidden" ds.hidden
     , opt "order" (Json.fromNumber <<< toNumber) ds.order
@@ -50,8 +51,8 @@ datasetToJson ds =
     , optN "clip" ds.clip
     , opt "indexAxis" (Json.fromString <<< axisToString) ds.indexAxis
     -- Hover common
-    , optI "hoverBackgroundColor" Json.fromString ds.hoverBackgroundColor
-    , optI "hoverBorderColor" Json.fromString ds.hoverBorderColor
+    , optI "hoverBackgroundColor" colorToJson ds.hoverBackgroundColor
+    , optI "hoverBorderColor" colorToJson ds.hoverBorderColor
     , optI "hoverBorderWidth" Json.fromNumber ds.hoverBorderWidth
     -- Line / Radar
     , opt "fill" fillToJson ds.fill
@@ -72,15 +73,15 @@ datasetToJson ds =
     -- Point
     , optI "pointStyle" pointStyleToJson ds.pointStyle
     , optI "pointRadius" Json.fromNumber ds.pointRadius
-    , optI "pointBackgroundColor" Json.fromString ds.pointBackgroundColor
-    , optI "pointBorderColor" Json.fromString ds.pointBorderColor
+    , optI "pointBackgroundColor" colorToJson ds.pointBackgroundColor
+    , optI "pointBorderColor" colorToJson ds.pointBorderColor
     , optI "pointBorderWidth" Json.fromNumber ds.pointBorderWidth
     , optI "pointHitRadius" Json.fromNumber ds.pointHitRadius
     , optI "pointRotation" Json.fromNumber ds.pointRotation
     -- Point hover
     , optI "pointHoverRadius" Json.fromNumber ds.pointHoverRadius
-    , optI "pointHoverBackgroundColor" Json.fromString ds.pointHoverBackgroundColor
-    , optI "pointHoverBorderColor" Json.fromString ds.pointHoverBorderColor
+    , optI "pointHoverBackgroundColor" colorToJson ds.pointHoverBackgroundColor
+    , optI "pointHoverBorderColor" colorToJson ds.pointHoverBorderColor
     , optI "pointHoverBorderWidth" Json.fromNumber ds.pointHoverBorderWidth
     -- Bar
     , optN "barPercentage" ds.barPercentage
@@ -513,6 +514,14 @@ arcElementToJson a =
 -- Compound Type Conversions
 -- ============================================================================
 
+parsingToJson :: ParsingConfig -> Json
+parsingToJson p = case p.xAxisKey, p.yAxisKey of
+  Nothing, Nothing -> Json.fromBoolean false
+  _, _ -> jsonObject $ catMaybes
+    [ optS "xAxisKey" p.xAxisKey
+    , optS "yAxisKey" p.yAxisKey
+    ]
+
 dataPointToJson :: DataPoint -> Json
 dataPointToJson = case _ of
   Value n -> Json.fromNumber n
@@ -571,6 +580,14 @@ fontToJson f =
     , optS "weight" f.weight
     , optN "lineHeight" f.lineHeight
     ]
+
+-- | Convert a Color to JSON. CSS strings become JSON strings.
+-- | Gradient/Pattern produce null (the FFI overlay merge replaces them).
+colorToJson :: Color -> Json
+colorToJson = case _ of
+  CSSColor s -> Json.fromString s
+  GradientColor _ -> Json.jsonNull
+  PatternColor _ -> Json.jsonNull
 
 pointStyleToJson :: PointStyle -> Json
 pointStyleToJson = case _ of

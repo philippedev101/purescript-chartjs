@@ -10,6 +10,7 @@
             "arrays",
             "effect",
             "foldable-traversable",
+            "foreign",
             "foreign-object",
             "halogen",
             "integers",
@@ -17,6 +18,8 @@
             "prelude",
             "refs",
             "tuples",
+            "unsafe-coerce",
+            "web-events",
             "web-html"
           ]
         },

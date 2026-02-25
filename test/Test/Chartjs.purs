@@ -2,13 +2,16 @@ module Test.Chartjs where
 
 import Prelude
 
+import Chartjs.Callbacks (defaultCallbacks, hasCallbacks, hasOverlays, simpleInput)
+import Chartjs.Colors (extractDatasetColorOverlays)
 import Chartjs.Config (toChartJsConfig)
 import Chartjs.Types
 import Data.Argonaut.Core (Json)
 import Data.Argonaut.Core as Json
-import Data.Maybe (Maybe(..), isJust)
+import Data.Maybe (Maybe(..), isJust, isNothing)
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
+import Unsafe.Coerce (unsafeCoerce)
 import Foreign.Object as Object
 import Test.Assert (assertEqual, assertTrue', assertFalse)
 
@@ -27,6 +30,16 @@ runTests = do
   testFillStepped
   testAnimation
   testComprehensiveDataset
+  testParsingConfig
+  testColorToJson
+  testColorIndexable
+  testColorMultipleFields
+  testColorEqShow
+  testDefaultCallbacks
+  testSimpleInput
+  testHasOverlays
+  testColorOverlayExtraction
+  testDefaultParsingConfig
 
 testChartTypeToString :: Effect Unit
 testChartTypeToString = do
@@ -153,7 +166,7 @@ testDatasetOptionalFields = do
   let ds2 = defaultDataset
         { label = "Test"
         , "data" = fromNumbers [1.0, 2.0]
-        , backgroundColor = single "#ff0000"
+        , backgroundColor = single (css "#ff0000")
         , tension = Just 0.4
         }
   let json2 = toChartJsConfig (defaultConfig { datasets = [ds2] })
@@ -264,14 +277,14 @@ testDataPoints = do
 testIndexable :: Effect Unit
 testIndexable = do
   -- Single color → JSON string
-  let ds1 = defaultDataset { backgroundColor = single "#ff0000" }
+  let ds1 = defaultDataset { backgroundColor = single (css "#ff0000") }
   let json1 = toChartJsConfig (defaultConfig { datasets = [ds1] })
   case getFirstDatasetField "backgroundColor" json1 of
     Nothing -> assertTrue' "should have backgroundColor" false
     Just bg -> assertTrue' "single color should be string" (isJust (Json.toString bg))
 
   -- PerItem colors → JSON array
-  let ds2 = defaultDataset { backgroundColor = perItem ["#ff0000", "#00ff00"] }
+  let ds2 = defaultDataset { backgroundColor = perItem [css "#ff0000", css "#00ff00"] }
   let json2 = toChartJsConfig (defaultConfig { datasets = [ds2] })
   case getFirstDatasetField "backgroundColor" json2 of
     Nothing -> assertTrue' "should have backgroundColor" false
@@ -329,7 +342,7 @@ testComprehensiveDataset = do
   let ds = defaultDataset
         { label = "Revenue"
         , "data" = fromNumbers [100.0, 200.0, 150.0]
-        , backgroundColor = perItem ["#4CAF50", "#2196F3", "#FF9800"]
+        , backgroundColor = perItem [css "#4CAF50", css "#2196F3", css "#FF9800"]
         , borderWidth = single 2.0
         , barPercentage = Just 0.9
         , borderRadius = single 4.0
@@ -346,6 +359,179 @@ testComprehensiveDataset = do
       case Object.lookup "barPercentage" dsObj >>= Json.toNumber of
         Just bp -> assertEqual { actual: bp, expected: 0.9 }
         Nothing -> assertTrue' "barPercentage should be number" false
+
+testParsingConfig :: Effect Unit
+testParsingConfig = do
+  -- Parsing disabled (both keys Nothing) → parsing: false
+  let ds1 = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , parsing = Just { xAxisKey: Nothing, yAxisKey: Nothing }
+        }
+  case getFirstDatasetField "parsing" (toChartJsConfig (defaultConfig { datasets = [ds1] })) of
+    Nothing -> assertTrue' "should have parsing field" false
+    Just p -> assertTrue' "empty parsing should be false" (Json.toBoolean p == Just false)
+
+  -- Parsing with keys
+  let ds2 = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , parsing = Just { xAxisKey: Just "date", yAxisKey: Just "value" }
+        }
+  case getFirstDatasetField "parsing" (toChartJsConfig (defaultConfig { datasets = [ds2] })) of
+    Nothing -> assertTrue' "should have parsing field" false
+    Just p -> case Json.toObject p of
+      Nothing -> assertTrue' "parsing with keys should be object" false
+      Just obj -> do
+        assertEqual { actual: Object.lookup "xAxisKey" obj >>= Json.toString, expected: Just "date" }
+        assertEqual { actual: Object.lookup "yAxisKey" obj >>= Json.toString, expected: Just "value" }
+
+  -- Parsing with only xAxisKey
+  let ds3 = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , parsing = Just { xAxisKey: Just "ts", yAxisKey: Nothing }
+        }
+  case getFirstDatasetField "parsing" (toChartJsConfig (defaultConfig { datasets = [ds3] })) of
+    Nothing -> assertTrue' "should have parsing field" false
+    Just p -> case Json.toObject p of
+      Nothing -> assertTrue' "partial parsing should be object" false
+      Just obj -> do
+        assertEqual { actual: Object.lookup "xAxisKey" obj >>= Json.toString, expected: Just "ts" }
+        assertFalse (isJust (Object.lookup "yAxisKey" obj))
+
+  -- No parsing set → field absent
+  assertFalse (isJust (getFirstDatasetField "parsing" (toChartJsConfig (defaultConfig { datasets = [defaultDataset] }))))
+
+testColorToJson :: Effect Unit
+testColorToJson = do
+  -- CSSColor → JSON string with correct value
+  let ds1 = defaultDataset { backgroundColor = single (css "#ff0000") }
+  case getFirstDatasetField "backgroundColor" (toChartJsConfig (defaultConfig { datasets = [ds1] })) of
+    Nothing -> assertTrue' "should have backgroundColor" false
+    Just bg -> assertEqual { actual: Json.toString bg, expected: Just "#ff0000" }
+
+  -- CSSColor via borderColor
+  let ds2 = defaultDataset { borderColor = single (css "rgba(0,0,0,0.5)") }
+  case getFirstDatasetField "borderColor" (toChartJsConfig (defaultConfig { datasets = [ds2] })) of
+    Nothing -> assertTrue' "should have borderColor" false
+    Just bc -> assertEqual { actual: Json.toString bc, expected: Just "rgba(0,0,0,0.5)" }
+
+testColorIndexable :: Effect Unit
+testColorIndexable = do
+  -- Single CSS color → scalar JSON string
+  let ds1 = defaultDataset { backgroundColor = single (css "#abc") }
+  case getFirstDatasetField "backgroundColor" (toChartJsConfig (defaultConfig { datasets = [ds1] })) of
+    Nothing -> assertTrue' "should have backgroundColor" false
+    Just bg -> do
+      assertTrue' "single CSSColor should be string" (isJust (Json.toString bg))
+      assertEqual { actual: Json.toString bg, expected: Just "#abc" }
+
+  -- PerItem CSS colors → JSON array of strings
+  let ds2 = defaultDataset { backgroundColor = perItem [css "red", css "green", css "blue"] }
+  case getFirstDatasetField "backgroundColor" (toChartJsConfig (defaultConfig { datasets = [ds2] })) of
+    Nothing -> assertTrue' "should have backgroundColor" false
+    Just bg -> case Json.toArray bg of
+      Nothing -> assertTrue' "perItem CSSColors should be array" false
+      Just arr -> do
+        assertEqual { actual: map Json.toString arr, expected: [Just "red", Just "green", Just "blue"] }
+
+  -- Nothing → absent from JSON
+  assertFalse (isJust (getFirstDatasetField "backgroundColor" (toChartJsConfig (defaultConfig { datasets = [defaultDataset] }))))
+
+testColorMultipleFields :: Effect Unit
+testColorMultipleFields = do
+  -- Multiple color fields on the same dataset
+  let ds = defaultDataset
+        { backgroundColor = single (css "#bg")
+        , borderColor = single (css "#border")
+        , hoverBackgroundColor = single (css "#hoverBg")
+        , pointBackgroundColor = perItem [css "#p1", css "#p2"]
+        }
+  let json = toChartJsConfig (defaultConfig { datasets = [ds] })
+  case getFirstDataset json of
+    Nothing -> assertTrue' "should have dataset" false
+    Just dsObj -> do
+      assertEqual { actual: Object.lookup "backgroundColor" dsObj >>= Json.toString, expected: Just "#bg" }
+      assertEqual { actual: Object.lookup "borderColor" dsObj >>= Json.toString, expected: Just "#border" }
+      assertEqual { actual: Object.lookup "hoverBackgroundColor" dsObj >>= Json.toString, expected: Just "#hoverBg" }
+      assertTrue' "pointBackgroundColor should be array" (isJust (Object.lookup "pointBackgroundColor" dsObj >>= Json.toArray))
+
+testColorEqShow :: Effect Unit
+testColorEqShow = do
+  -- Eq: same CSS colors are equal
+  assertTrue' "same CSSColor should be equal" (css "red" == css "red")
+  -- Eq: different CSS colors are not equal
+  assertFalse (css "red" == css "blue")
+  -- Eq: CSSColor Nothing wrapping
+  assertEqual { actual: single (css "red"), expected: single (css "red") }
+  -- Show
+  assertTrue' "CSSColor show" (show (css "red") == "(CSSColor \"red\")")
+
+testDefaultCallbacks :: Effect Unit
+testDefaultCallbacks = do
+  -- All fields are Nothing → hasCallbacks returns false
+  assertFalse (hasCallbacks defaultCallbacks)
+
+  -- Verify individual fields are Nothing via isNothing
+  assertTrue' "onClick should be Nothing" (isNothing defaultCallbacks.onClick)
+  assertTrue' "onHover should be Nothing" (isNothing defaultCallbacks.onHover)
+  assertTrue' "onResize should be Nothing" (isNothing defaultCallbacks.onResize)
+  assertTrue' "tooltipCallbacks should be Nothing" (isNothing defaultCallbacks.tooltipCallbacks)
+  assertTrue' "legendOnClick should be Nothing" (isNothing defaultCallbacks.legendOnClick)
+  assertTrue' "legendOnHover should be Nothing" (isNothing defaultCallbacks.legendOnHover)
+  assertTrue' "legendOnLeave should be Nothing" (isNothing defaultCallbacks.legendOnLeave)
+  assertTrue' "tickCallbacks should be Nothing" (isNothing defaultCallbacks.tickCallbacks)
+
+  -- Setting one field makes hasCallbacks true
+  let fakeCallback = unsafeCoerce (\_ _ _ -> pure unit :: Effect Unit)
+  assertTrue' "hasCallbacks with onClick" (hasCallbacks (defaultCallbacks { onClick = Just fakeCallback }))
+
+testSimpleInput :: Effect Unit
+testSimpleInput = do
+  let input = simpleInput defaultConfig
+  assertEqual { actual: input.config.chartType, expected: Bar }
+  assertEqual { actual: input.config.labels, expected: [] }
+  assertFalse (hasCallbacks input.callbacks)
+
+testHasOverlays :: Effect Unit
+testHasOverlays = do
+  -- No callbacks, all CSS colors → no overlays needed
+  assertFalse (hasOverlays defaultCallbacks defaultConfig)
+
+  -- No callbacks, CSS color dataset → no overlays
+  let cfgCss = defaultConfig
+        { datasets = [ defaultDataset { backgroundColor = single (css "#fff") } ] }
+  assertFalse (hasOverlays defaultCallbacks cfgCss)
+
+  -- Has callbacks → has overlays
+  let fakeCallback = unsafeCoerce (\_ _ _ -> pure unit :: Effect Unit)
+  let cbWithClick = defaultCallbacks { onClick = Just fakeCallback }
+  assertTrue' "callbacks should trigger hasOverlays" (hasOverlays cbWithClick defaultConfig)
+
+testColorOverlayExtraction :: Effect Unit
+testColorOverlayExtraction = do
+  -- All CSS colors → Nothing (no overlay needed)
+  let ds1 = defaultDataset
+        { backgroundColor = single (css "#fff")
+        , borderColor = perItem [css "red", css "blue"]
+        }
+  assertTrue' "all CSS should yield no overlay" (isNothing (extractDatasetColorOverlays [ds1]))
+
+  -- Empty dataset → Nothing
+  assertTrue' "empty datasets should yield no overlay" (isNothing (extractDatasetColorOverlays []))
+
+  -- No color fields → Nothing
+  assertTrue' "no color fields should yield no overlay" (isNothing (extractDatasetColorOverlays [defaultDataset]))
+
+  -- Multiple all-CSS datasets → Nothing
+  let ds2 = defaultDataset { backgroundColor = single (css "green") }
+  let ds3 = defaultDataset { borderColor = perItem [css "a", css "b"] }
+  assertTrue' "multiple all-CSS datasets should yield no overlay" (isNothing (extractDatasetColorOverlays [ds2, ds3]))
+
+testDefaultParsingConfig :: Effect Unit
+testDefaultParsingConfig = do
+  assertEqual { actual: defaultParsingConfig.xAxisKey, expected: Nothing }
+  assertEqual { actual: defaultParsingConfig.yAxisKey, expected: Nothing }
+  -- defaultDataset.parsing is Nothing
+  assertEqual { actual: defaultDataset.parsing, expected: Nothing }
 
 -- ============================================================================
 -- Test Helpers
