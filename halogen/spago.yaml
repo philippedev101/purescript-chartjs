@@ -6,6 +6,8 @@ package:
     location:
       githubOwner: philippedev101
       githubRepo: purescript-chartjs
+    include:
+      - "halogen/src/**/*.purs"
   dependencies:
     - aff: ">=8.0.0 <9.0.0"
     - chartjs: "*"

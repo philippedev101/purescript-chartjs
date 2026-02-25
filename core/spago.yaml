@@ -6,6 +6,9 @@ package:
     location:
       githubOwner: philippedev101
       githubRepo: purescript-chartjs
+    include:
+      - "core/src/**/*.purs"
+      - "core/src/**/*.js"
   dependencies:
     - argonaut-core: ">=7.0.0 <8.0.0"
     - arrays: ">=7.3.0 <8.0.0"
