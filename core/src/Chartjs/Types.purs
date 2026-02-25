@@ -1,3 +1,4 @@
+-- | PureScript types, enums, and default constructors for Chart.js configuration.
 module Chartjs.Types
   ( -- Chart Type
     ChartType(..)
@@ -121,12 +122,14 @@ import Foreign.Object (Object)
 -- Chart Type
 -- ============================================================================
 
+-- | Supported Chart.js chart types.
 data ChartType = Line | Bar | Pie | Doughnut | Radar | Scatter | Bubble | PolarArea
 
 derive instance Eq ChartType
 derive instance Generic ChartType _
 instance Show ChartType where show = genericShow
 
+-- | Convert to the Chart.js string representation.
 chartTypeToString :: ChartType -> String
 chartTypeToString = case _ of
   Line -> "line"
@@ -142,12 +145,14 @@ chartTypeToString = case _ of
 -- Common Enums
 -- ============================================================================
 
+-- | Element position within the chart.
 data Position = PosTop | PosBottom | PosLeft | PosRight | PosCenter | PosChartArea
 
 derive instance Eq Position
 derive instance Generic Position _
 instance Show Position where show = genericShow
 
+-- | Convert to the Chart.js string representation.
 positionToString :: Position -> String
 positionToString = case _ of
   PosTop -> "top"
@@ -157,29 +162,34 @@ positionToString = case _ of
   PosCenter -> "center"
   PosChartArea -> "chartArea"
 
+-- | Text alignment options.
 data TextAlign = AlignStart | AlignCenter | AlignEnd
 
 derive instance Eq TextAlign
 derive instance Generic TextAlign _
 instance Show TextAlign where show = genericShow
 
+-- | Convert to the Chart.js string representation.
 textAlignToString :: TextAlign -> String
 textAlignToString = case _ of
   AlignStart -> "start"
   AlignCenter -> "center"
   AlignEnd -> "end"
 
+-- | Chart axis identifier.
 data Axis = XAxis | YAxis
 
 derive instance Eq Axis
 derive instance Generic Axis _
 instance Show Axis where show = genericShow
 
+-- | Convert to the Chart.js string representation.
 axisToString :: Axis -> String
 axisToString = case _ of
   XAxis -> "x"
   YAxis -> "y"
 
+-- | Point marker styles. `PSFalse` disables the marker.
 data PointStyle
   = PSCircle | PSCross | PSCrossRot | PSDash | PSLine
   | PSRect | PSRectRounded | PSRectRot | PSStar | PSTriangle
@@ -189,6 +199,7 @@ derive instance Eq PointStyle
 derive instance Generic PointStyle _
 instance Show PointStyle where show = genericShow
 
+-- | Convert to the Chart.js string representation.
 pointStyleToString :: PointStyle -> String
 pointStyleToString = case _ of
   PSCircle -> "circle"
@@ -203,6 +214,7 @@ pointStyleToString = case _ of
   PSTriangle -> "triangle"
   PSFalse -> "false"
 
+-- | Which border to skip on bar elements. `BSFalse` draws all borders.
 data BorderSkipped
   = BSStart | BSEnd | BSMiddle | BSBottom | BSLeft | BSTop | BSRight | BSFalse
 
@@ -210,6 +222,7 @@ derive instance Eq BorderSkipped
 derive instance Generic BorderSkipped _
 instance Show BorderSkipped where show = genericShow
 
+-- | Convert to the Chart.js string representation.
 borderSkippedToString :: BorderSkipped -> String
 borderSkippedToString = case _ of
   BSStart -> "start"
@@ -221,58 +234,68 @@ borderSkippedToString = case _ of
   BSRight -> "right"
   BSFalse -> "false"
 
+-- | Arc border alignment mode.
 data BorderAlign = BACenter | BAInner
 
 derive instance Eq BorderAlign
 derive instance Generic BorderAlign _
 instance Show BorderAlign where show = genericShow
 
+-- | Convert to the Chart.js string representation.
 borderAlignToString :: BorderAlign -> String
 borderAlignToString = case _ of
   BACenter -> "center"
   BAInner -> "inner"
 
+-- | Canvas line cap style.
 data CapStyle = CapButt | CapRound | CapSquare
 
 derive instance Eq CapStyle
 derive instance Generic CapStyle _
 instance Show CapStyle where show = genericShow
 
+-- | Convert to the Chart.js string representation.
 capStyleToString :: CapStyle -> String
 capStyleToString = case _ of
   CapButt -> "butt"
   CapRound -> "round"
   CapSquare -> "square"
 
+-- | Canvas line join style.
 data JoinStyle = JoinRound | JoinBevel | JoinMiter
 
 derive instance Eq JoinStyle
 derive instance Generic JoinStyle _
 instance Show JoinStyle where show = genericShow
 
+-- | Convert to the Chart.js string representation.
 joinStyleToString :: JoinStyle -> String
 joinStyleToString = case _ of
   JoinRound -> "round"
   JoinBevel -> "bevel"
   JoinMiter -> "miter"
 
+-- | Cubic interpolation mode for line charts.
 data CubicInterpolationMode = DefaultInterpolation | Monotone
 
 derive instance Eq CubicInterpolationMode
 derive instance Generic CubicInterpolationMode _
 instance Show CubicInterpolationMode where show = genericShow
 
+-- | Convert to the Chart.js string representation.
 cubicInterpolationModeToString :: CubicInterpolationMode -> String
 cubicInterpolationModeToString = case _ of
   DefaultInterpolation -> "default"
   Monotone -> "monotone"
 
+-- | Interaction mode for hover and tooltip detection.
 data InteractionMode = IMPoint | IMNearest | IMIndex | IMDataset | IMX | IMY
 
 derive instance Eq InteractionMode
 derive instance Generic InteractionMode _
 instance Show InteractionMode where show = genericShow
 
+-- | Convert to the Chart.js string representation.
 interactionModeToString :: InteractionMode -> String
 interactionModeToString = case _ of
   IMPoint -> "point"
@@ -282,6 +305,7 @@ interactionModeToString = case _ of
   IMX -> "x"
   IMY -> "y"
 
+-- | Scale types supported by Chart.js.
 data ScaleType
   = LinearScale | LogarithmicScale | CategoryScale
   | TimeScale | TimeSeriesScale | RadialLinearScale
@@ -290,6 +314,7 @@ derive instance Eq ScaleType
 derive instance Generic ScaleType _
 instance Show ScaleType where show = genericShow
 
+-- | Convert to the Chart.js string representation.
 scaleTypeToString :: ScaleType -> String
 scaleTypeToString = case _ of
   LinearScale -> "linear"
@@ -299,6 +324,7 @@ scaleTypeToString = case _ of
   TimeSeriesScale -> "timeseries"
   RadialLinearScale -> "radialLinear"
 
+-- | Time units for the time scale.
 data TimeUnit
   = Millisecond | Second | Minute | Hour | Day | Week | Month | Quarter | Year
 
@@ -306,6 +332,7 @@ derive instance Eq TimeUnit
 derive instance Generic TimeUnit _
 instance Show TimeUnit where show = genericShow
 
+-- | Convert to the Chart.js string representation.
 timeUnitToString :: TimeUnit -> String
 timeUnitToString = case _ of
   Millisecond -> "millisecond"
@@ -318,6 +345,7 @@ timeUnitToString = case _ of
   Quarter -> "quarter"
   Year -> "year"
 
+-- | Animation easing functions.
 data Easing
   = EaseLinear
   | EaseInQuad | EaseOutQuad | EaseInOutQuad
@@ -335,6 +363,7 @@ derive instance Eq Easing
 derive instance Generic Easing _
 instance Show Easing where show = genericShow
 
+-- | Convert to the Chart.js string representation.
 easingToString :: Easing -> String
 easingToString = case _ of
   EaseLinear -> "linear"
@@ -369,23 +398,27 @@ easingToString = case _ of
   EaseOutBounce -> "easeOutBounce"
   EaseInOutBounce -> "easeInOutBounce"
 
+-- | Data decimation algorithms for large datasets.
 data DecimationAlgorithm = LTTB | MinMax
 
 derive instance Eq DecimationAlgorithm
 derive instance Generic DecimationAlgorithm _
 instance Show DecimationAlgorithm where show = genericShow
 
+-- | Convert to the Chart.js string representation.
 decimationAlgorithmToString :: DecimationAlgorithm -> String
 decimationAlgorithmToString = case _ of
   LTTB -> "lttb"
   MinMax -> "min-max"
 
+-- | When to draw the filler plugin relative to other chart elements.
 data DrawTime = BeforeDraw | BeforeDatasetDraw | BeforeDatasetsDraw
 
 derive instance Eq DrawTime
 derive instance Generic DrawTime _
 instance Show DrawTime where show = genericShow
 
+-- | Convert to the Chart.js string representation.
 drawTimeToString :: DrawTime -> String
 drawTimeToString = case _ of
   BeforeDraw -> "beforeDraw"
@@ -504,6 +537,7 @@ css = CSSColor
 -- Font
 -- ============================================================================
 
+-- | Font configuration for Chart.js text elements.
 type Font =
   { family :: Maybe String
   , size :: Maybe Number
@@ -516,6 +550,7 @@ type Font =
 -- Parsing
 -- ============================================================================
 
+-- | Custom parsing keys for mapping data object properties to axes.
 type ParsingConfig =
   { xAxisKey :: Maybe String
   , yAxisKey :: Maybe String
@@ -525,6 +560,7 @@ type ParsingConfig =
 -- Dataset (comprehensive, all chart types unified)
 -- ============================================================================
 
+-- | Unified dataset configuration covering all Chart.js chart types.
 type Dataset =
   { -- Core
     label :: String
@@ -611,6 +647,7 @@ type Dataset =
 -- Scale Configuration
 -- ============================================================================
 
+-- | Scale axis title configuration.
 type ScaleTitleConfig =
   { display :: Maybe Boolean
   , align :: Maybe TextAlign
@@ -620,6 +657,7 @@ type ScaleTitleConfig =
   , padding :: Maybe Padding
   }
 
+-- | Scale tick mark configuration.
 type TicksConfig =
   { display :: Maybe Boolean
   , color :: Maybe String
@@ -651,6 +689,7 @@ type TicksConfig =
   , z :: Maybe Number
   }
 
+-- | Scale grid line configuration.
 type GridConfig =
   { display :: Maybe Boolean
   , color :: Maybe String
@@ -663,6 +702,7 @@ type GridConfig =
   , z :: Maybe Number
   }
 
+-- | Scale border line configuration.
 type ScaleBorderConfig =
   { display :: Maybe Boolean
   , color :: Maybe String
@@ -672,6 +712,7 @@ type ScaleBorderConfig =
   , z :: Maybe Number
   }
 
+-- | Time scale configuration.
 type TimeConfig =
   { unit :: Maybe TimeUnit
   , tooltipFormat :: Maybe String
@@ -681,6 +722,7 @@ type TimeConfig =
   , minUnit :: Maybe TimeUnit
   }
 
+-- | Radial scale angle line configuration.
 type AngleLinesConfig =
   { display :: Maybe Boolean
   , color :: Maybe String
@@ -689,6 +731,7 @@ type AngleLinesConfig =
   , borderDashOffset :: Maybe Number
   }
 
+-- | Radial scale point label configuration.
 type PointLabelsConfig =
   { display :: Maybe Boolean
   , color :: Maybe String
@@ -697,6 +740,7 @@ type PointLabelsConfig =
   , centerPointLabels :: Maybe Boolean
   }
 
+-- | Full scale axis configuration.
 type ScaleConfig =
   { "type" :: Maybe ScaleType
   , display :: Maybe ScaleDisplay
@@ -733,6 +777,7 @@ type ScaleConfig =
 -- Plugin Configuration
 -- ============================================================================
 
+-- | Chart title (or subtitle) plugin configuration.
 type TitleConfig =
   { display :: Maybe Boolean
   , text :: Maybe String
@@ -744,6 +789,7 @@ type TitleConfig =
   , fullSize :: Maybe Boolean
   }
 
+-- | Legend label appearance configuration.
 type LegendLabelsConfig =
   { boxWidth :: Maybe Number
   , boxHeight :: Maybe Number
@@ -758,6 +804,7 @@ type LegendLabelsConfig =
   , borderRadius :: Maybe Number
   }
 
+-- | Legend title configuration.
 type LegendTitleConfig =
   { display :: Maybe Boolean
   , text :: Maybe String
@@ -766,6 +813,7 @@ type LegendTitleConfig =
   , padding :: Maybe Padding
   }
 
+-- | Chart legend plugin configuration.
 type LegendConfig =
   { display :: Maybe Boolean
   , position :: Maybe Position
@@ -780,6 +828,7 @@ type LegendConfig =
   , title :: Maybe LegendTitleConfig
   }
 
+-- | Tooltip plugin configuration.
 type TooltipConfig =
   { enabled :: Maybe Boolean
   , mode :: Maybe InteractionMode
@@ -823,6 +872,7 @@ type TooltipConfig =
   , textDirection :: Maybe String
   }
 
+-- | Data decimation plugin configuration.
 type DecimationConfig =
   { enabled :: Maybe Boolean
   , algorithm :: Maybe DecimationAlgorithm
@@ -830,11 +880,13 @@ type DecimationConfig =
   , threshold :: Maybe Number
   }
 
+-- | Filler plugin configuration for area fills.
 type FillerConfig =
   { drawTime :: Maybe DrawTime
   , propagate :: Maybe Boolean
   }
 
+-- | Top-level plugin configuration.
 type PluginsConfig =
   { title :: Maybe TitleConfig
   , subtitle :: Maybe TitleConfig
@@ -848,6 +900,7 @@ type PluginsConfig =
 -- Animation
 -- ============================================================================
 
+-- | Animation timing and easing configuration.
 type AnimationConfig =
   { duration :: Maybe Number
   , easing :: Maybe Easing
@@ -864,6 +917,7 @@ instance Show AnimationSetting where show = genericShow
 -- Interaction
 -- ============================================================================
 
+-- | Hover and tooltip interaction configuration.
 type InteractionConfig =
   { mode :: Maybe InteractionMode
   , intersect :: Maybe Boolean
@@ -875,6 +929,7 @@ type InteractionConfig =
 -- Layout
 -- ============================================================================
 
+-- | Chart layout and padding configuration.
 type LayoutConfig =
   { autoPadding :: Maybe Boolean
   , padding :: Maybe Padding
@@ -884,6 +939,7 @@ type LayoutConfig =
 -- Element Defaults
 -- ============================================================================
 
+-- | Default styling for point elements.
 type PointElementConfig =
   { radius :: Maybe Number
   , pointStyle :: Maybe PointStyle
@@ -896,6 +952,7 @@ type PointElementConfig =
   , hoverBorderWidth :: Maybe Number
   }
 
+-- | Default styling for line elements.
 type LineElementConfig =
   { tension :: Maybe Number
   , backgroundColor :: Maybe String
@@ -911,6 +968,7 @@ type LineElementConfig =
   , stepped :: Maybe Stepped
   }
 
+-- | Default styling for bar elements.
 type BarElementConfig =
   { backgroundColor :: Maybe String
   , borderWidth :: Maybe Number
@@ -921,6 +979,7 @@ type BarElementConfig =
   , pointStyle :: Maybe PointStyle
   }
 
+-- | Default styling for arc elements (pie, doughnut, polar area).
 type ArcElementConfig =
   { backgroundColor :: Maybe String
   , borderColor :: Maybe String
@@ -936,6 +995,7 @@ type ArcElementConfig =
   , offset :: Maybe Number
   }
 
+-- | Default element styling overrides.
 type ElementsConfig =
   { point :: Maybe PointElementConfig
   , line :: Maybe LineElementConfig
@@ -947,6 +1007,7 @@ type ElementsConfig =
 -- Chart Options & Config
 -- ============================================================================
 
+-- | Top-level chart options.
 type ChartOptions =
   { responsive :: Maybe Boolean
   , maintainAspectRatio :: Maybe Boolean
@@ -968,6 +1029,7 @@ type ChartOptions =
   , circumference :: Maybe Number
   }
 
+-- | Complete chart configuration: type, data, and options.
 type ChartConfig =
   { chartType :: ChartType
   , labels :: Array String
@@ -979,6 +1041,7 @@ type ChartConfig =
 -- Defaults
 -- ============================================================================
 
+-- | All optional fields set to `Nothing`.
 defaultFont :: Font
 defaultFont =
   { family: Nothing
@@ -988,6 +1051,7 @@ defaultFont =
   , lineHeight: Nothing
   }
 
+-- | Default dataset with empty label and data. All optional fields set to `Nothing`.
 defaultDataset :: Dataset
 defaultDataset =
   { label: ""
@@ -1057,12 +1121,14 @@ defaultDataset =
   , yAxisID: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultParsingConfig :: ParsingConfig
 defaultParsingConfig =
   { xAxisKey: Nothing
   , yAxisKey: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultScaleTitleConfig :: ScaleTitleConfig
 defaultScaleTitleConfig =
   { display: Nothing
@@ -1073,6 +1139,7 @@ defaultScaleTitleConfig =
   , padding: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultTicksConfig :: TicksConfig
 defaultTicksConfig =
   { display: Nothing
@@ -1101,6 +1168,7 @@ defaultTicksConfig =
   , z: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultGridConfig :: GridConfig
 defaultGridConfig =
   { display: Nothing
@@ -1114,6 +1182,7 @@ defaultGridConfig =
   , z: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultScaleBorderConfig :: ScaleBorderConfig
 defaultScaleBorderConfig =
   { display: Nothing
@@ -1124,6 +1193,7 @@ defaultScaleBorderConfig =
   , z: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultTimeConfig :: TimeConfig
 defaultTimeConfig =
   { unit: Nothing
@@ -1134,6 +1204,7 @@ defaultTimeConfig =
   , minUnit: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultAngleLinesConfig :: AngleLinesConfig
 defaultAngleLinesConfig =
   { display: Nothing
@@ -1143,6 +1214,7 @@ defaultAngleLinesConfig =
   , borderDashOffset: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultPointLabelsConfig :: PointLabelsConfig
 defaultPointLabelsConfig =
   { display: Nothing
@@ -1152,6 +1224,7 @@ defaultPointLabelsConfig =
   , centerPointLabels: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultScaleConfig :: ScaleConfig
 defaultScaleConfig =
   { "type": Nothing
@@ -1181,6 +1254,7 @@ defaultScaleConfig =
   , backgroundColor: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultTitleConfig :: TitleConfig
 defaultTitleConfig =
   { display: Nothing
@@ -1193,6 +1267,7 @@ defaultTitleConfig =
   , fullSize: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultLegendLabelsConfig :: LegendLabelsConfig
 defaultLegendLabelsConfig =
   { boxWidth: Nothing
@@ -1208,6 +1283,7 @@ defaultLegendLabelsConfig =
   , borderRadius: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultLegendTitleConfig :: LegendTitleConfig
 defaultLegendTitleConfig =
   { display: Nothing
@@ -1217,6 +1293,7 @@ defaultLegendTitleConfig =
   , padding: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultLegendConfig :: LegendConfig
 defaultLegendConfig =
   { display: Nothing
@@ -1232,6 +1309,7 @@ defaultLegendConfig =
   , title: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultTooltipConfig :: TooltipConfig
 defaultTooltipConfig =
   { enabled: Nothing
@@ -1271,6 +1349,7 @@ defaultTooltipConfig =
   , textDirection: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultDecimationConfig :: DecimationConfig
 defaultDecimationConfig =
   { enabled: Nothing
@@ -1279,12 +1358,14 @@ defaultDecimationConfig =
   , threshold: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultFillerConfig :: FillerConfig
 defaultFillerConfig =
   { drawTime: Nothing
   , propagate: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultPluginsConfig :: PluginsConfig
 defaultPluginsConfig =
   { title: Nothing
@@ -1295,6 +1376,7 @@ defaultPluginsConfig =
   , filler: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultAnimationConfig :: AnimationConfig
 defaultAnimationConfig =
   { duration: Nothing
@@ -1303,6 +1385,7 @@ defaultAnimationConfig =
   , loop: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultInteractionConfig :: InteractionConfig
 defaultInteractionConfig =
   { mode: Nothing
@@ -1311,12 +1394,14 @@ defaultInteractionConfig =
   , includeInvisible: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultLayoutConfig :: LayoutConfig
 defaultLayoutConfig =
   { autoPadding: Nothing
   , padding: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultPointElementConfig :: PointElementConfig
 defaultPointElementConfig =
   { radius: Nothing
@@ -1330,6 +1415,7 @@ defaultPointElementConfig =
   , hoverBorderWidth: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultLineElementConfig :: LineElementConfig
 defaultLineElementConfig =
   { tension: Nothing
@@ -1346,6 +1432,7 @@ defaultLineElementConfig =
   , stepped: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultBarElementConfig :: BarElementConfig
 defaultBarElementConfig =
   { backgroundColor: Nothing
@@ -1357,6 +1444,7 @@ defaultBarElementConfig =
   , pointStyle: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultArcElementConfig :: ArcElementConfig
 defaultArcElementConfig =
   { backgroundColor: Nothing
@@ -1373,6 +1461,7 @@ defaultArcElementConfig =
   , offset: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultElementsConfig :: ElementsConfig
 defaultElementsConfig =
   { point: Nothing
@@ -1381,6 +1470,7 @@ defaultElementsConfig =
   , arc: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultOptions :: ChartOptions
 defaultOptions =
   { responsive: Nothing
@@ -1401,6 +1491,7 @@ defaultOptions =
   , circumference: Nothing
   }
 
+-- | Default chart config with `Bar` type, empty labels, and empty datasets.
 defaultConfig :: ChartConfig
 defaultConfig =
   { chartType: Bar

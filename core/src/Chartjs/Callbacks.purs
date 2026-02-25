@@ -1,3 +1,4 @@
+-- | Callback types and overlays for Chart.js event handling.
 module Chartjs.Callbacks
   ( Callbacks
   , TooltipCallbacks
@@ -34,9 +35,13 @@ import Web.Event.Event (Event)
 -- Opaque Foreign Types
 -- ============================================================================
 
+-- | Opaque type for a Chart.js active element in event callbacks.
 foreign import data ActiveElement :: Type
+-- | Opaque type for a Chart.js legend item in legend callbacks.
 foreign import data LegendItem :: Type
+-- | Opaque type for the Chart.js legend object in legend callbacks.
 foreign import data Legend :: Type
+-- | Opaque type for a Chart.js tooltip item in tooltip callbacks.
 foreign import data TooltipItem :: Type
 
 -- ============================================================================
@@ -46,12 +51,14 @@ foreign import data TooltipItem :: Type
 -- | Tick formatting callback: (value, index, ticks) -> formatted label
 type TickCallback = EffectFn3 Foreign Int (Array Foreign) String
 
+-- | Tooltip formatting callbacks for label, title, and footer.
 type TooltipCallbacks =
   { label :: Maybe (EffectFn1 TooltipItem String)
   , title :: Maybe (EffectFn1 (Array TooltipItem) String)
   , footer :: Maybe (EffectFn1 (Array TooltipItem) String)
   }
 
+-- | Chart.js event callbacks (click, hover, resize, legend, tooltip, ticks).
 type Callbacks =
   { onClick :: Maybe (EffectFn3 Event (Array ActiveElement) ChartInstance Unit)
   , onHover :: Maybe (EffectFn3 Event (Array ActiveElement) ChartInstance Unit)
@@ -67,12 +74,13 @@ type Callbacks =
 -- Component Input
 -- ============================================================================
 
+-- | Input for the Halogen chart component: a config and optional callbacks.
 type ComponentInput =
   { config :: ChartConfig
   , callbacks :: Callbacks
   }
 
--- | Create a ComponentInput from just a ChartConfig (no callbacks).
+-- | Create a `ComponentInput` from just a `ChartConfig` (no callbacks).
 simpleInput :: ChartConfig -> ComponentInput
 simpleInput cfg = { config: cfg, callbacks: defaultCallbacks }
 
@@ -80,6 +88,7 @@ simpleInput cfg = { config: cfg, callbacks: defaultCallbacks }
 -- Defaults
 -- ============================================================================
 
+-- | All optional fields set to `Nothing`.
 defaultCallbacks :: Callbacks
 defaultCallbacks =
   { onClick: Nothing
@@ -92,6 +101,7 @@ defaultCallbacks =
   , tickCallbacks: Nothing
   }
 
+-- | All optional fields set to `Nothing`.
 defaultTooltipCallbacks :: TooltipCallbacks
 defaultTooltipCallbacks =
   { label: Nothing

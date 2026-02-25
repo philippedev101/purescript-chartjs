@@ -1,3 +1,4 @@
+-- | Converts PureScript chart configuration records to the JSON format Chart.js expects.
 module Chartjs.Config
   ( toChartJsConfig
   ) where

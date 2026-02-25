@@ -2,22 +2,18 @@
   "workspace": {
     "packages": {
       "chartjs": {
-        "path": "./",
+        "path": "core",
         "core": {
           "dependencies": [
-            "aff",
             "argonaut-core",
             "arrays",
             "effect",
-            "exceptions",
             "foldable-traversable",
             "foreign",
             "foreign-object",
-            "halogen",
             "integers",
             "maybe",
             "prelude",
-            "refs",
             "tuples",
             "unsafe-coerce",
             "web-events",
@@ -29,6 +25,23 @@
             "assert",
             "console"
           ]
+        }
+      },
+      "chartjs-halogen": {
+        "path": "halogen",
+        "core": {
+          "dependencies": [
+            "aff",
+            "chartjs",
+            "effect",
+            "exceptions",
+            "halogen",
+            "maybe",
+            "prelude"
+          ]
+        },
+        "test": {
+          "dependencies": []
         }
       }
     },

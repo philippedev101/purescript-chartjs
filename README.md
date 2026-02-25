@@ -1,22 +1,39 @@
 # purescript-chartjs
 
-A PureScript [Halogen](https://github.com/purescript-halogen/purescript-halogen) wrapper for [Chart.js](https://www.chartjs.org/), providing type-safe, config-driven chart rendering via FFI.
+A PureScript wrapper for [Chart.js](https://www.chartjs.org/), providing type-safe, config-driven chart rendering via FFI.
+
+This is a monorepo with two packages:
+
+- **`chartjs`** — Core types, config generation, FFI bindings, callbacks, and colors. Framework-agnostic.
+- **`chartjs-halogen`** — A [Halogen](https://github.com/purescript-halogen/purescript-halogen) component wrapping the core library.
 
 ## Installation
 
-Add the PureScript dependency:
-
-```
-bunx spago install chartjs
-```
-
-Or add it to your `spago.yaml` `extraPackages` (since this isn't in the registry yet):
+Add the packages to your `spago.yaml` `extraPackages` (since these aren't in the registry yet):
 
 ```yaml
 extraPackages:
   chartjs:
     git: https://your-gitea-instance/you/purescript-chartjs.git
     ref: main
+    subdir: core
+  chartjs-halogen:
+    git: https://your-gitea-instance/you/purescript-chartjs.git
+    ref: main
+    subdir: halogen
+```
+
+Then add the dependencies you need:
+
+```yaml
+# For Halogen users (pulls in core automatically):
+dependencies:
+  - chartjs
+  - chartjs-halogen
+
+# For framework-agnostic usage (core only):
+dependencies:
+  - chartjs
 ```
 
 Install the JS dependency:
@@ -25,13 +42,13 @@ Install the JS dependency:
 bun add chart.js
 ```
 
-## Quick Start
+## Quick Start (Halogen)
 
 ```purescript
 module MyApp where
 
 import Prelude
-import Chartjs as Chart
+import Chartjs.Halogen as Chart
 import Chartjs.Types (ChartType(..), defaultConfig, defaultDataset, defaultOptions,
   defaultPluginsConfig, defaultTitleConfig, fromNumbers, single, css)
 import Chartjs.Callbacks (simpleInput)
@@ -65,6 +82,29 @@ render state =
     [ HH.slot_ _chart unit Chart.component myChart ]
 ```
 
+## Framework-Agnostic Usage
+
+Use the core FFI bindings directly to create and manage charts without any framework:
+
+```purescript
+import Chartjs.Config (toChartJsConfig)
+import Chartjs.FFI (createChart, updateChart, destroyChart)
+import Chartjs.Types (defaultConfig, defaultDataset, fromNumbers, ChartType(..))
+
+-- Create a chart on a canvas element:
+let json = toChartJsConfig myConfig
+inst <- createChart canvasElement json
+
+-- Update with new config:
+let json2 = toChartJsConfig newConfig
+updateChart inst json2
+
+-- Clean up:
+destroyChart inst
+```
+
+For charts with callbacks or gradient/pattern colors, use `createChartWithCallbacks` / `updateChartWithCallbacks` with overlays built via `buildOverlays`.
+
 ## Chart Types
 
 All standard Chart.js chart types are supported:
@@ -82,9 +122,9 @@ data ChartType = Line | Bar | Pie | Doughnut | Radar | Scatter | Bubble | PolarA
 | `ChartConfig` | Top-level config: chart type, labels, datasets, options |
 | `Dataset` | A single data series (80+ optional fields matching Chart.js) |
 | `ChartOptions` | Nested options: plugins, scales, animation, interaction, layout, elements |
-| `ComponentInput` | What the Halogen component accepts: `{ config :: ChartConfig, callbacks :: Callbacks }` |
+| `ComponentInput` | Input record: `{ config :: ChartConfig, callbacks :: Callbacks }` |
 | `Callbacks` | Optional event handlers: onClick, onHover, onResize, tooltip/legend/tick callbacks |
-| `Output` | Component output: `ChartError String` when Chart.js throws |
+| `Output` | Halogen component output: `ChartError String` when Chart.js throws (from `Chartjs.Halogen`) |
 
 ### Defaults
 
@@ -211,10 +251,10 @@ Available callbacks:
 
 ## Error Handling
 
-The component emits `ChartError String` as output when Chart.js throws during create or update:
+The Halogen component emits `ChartError String` as output when Chart.js throws during create or update:
 
 ```purescript
-import Chartjs as Chart
+import Chartjs.Halogen as Chart
 
 -- Ignore errors:
 HH.slot_ _chart unit Chart.component myInput
@@ -239,6 +279,13 @@ The Halogen component manages the full Chart.js lifecycle:
 ```
 bunx spago build
 bunx spago test
+```
+
+Build individual packages:
+
+```
+bunx spago build --package chartjs
+bunx spago build --package chartjs-halogen
 ```
 
 ## License

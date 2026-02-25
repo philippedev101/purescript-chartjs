@@ -1,20 +1,15 @@
-module Chartjs
+-- | Halogen component that manages a Chart.js canvas lifecycle.
+module Chartjs.Halogen
   ( component
   , Output(..)
-  , module Chartjs.Types
-  , module Chartjs.Config
-  , module Chartjs.FFI
-  , module Chartjs.Callbacks
-  , module Chartjs.Colors
   ) where
 
 import Prelude
 
-import Chartjs.Callbacks (Callbacks, ComponentInput, TooltipCallbacks, TickCallback, ActiveElement, LegendItem, Legend, TooltipItem, defaultCallbacks, defaultTooltipCallbacks, simpleInput, callbacksToForeign, hasCallbacks, buildOverlays, hasOverlays)
-import Chartjs.Colors (ColorStop, createLinearGradient, createRadialGradient, createPattern, colorToForeign, indexableColorToForeign, extractDatasetColorOverlays)
+import Chartjs.Callbacks (Callbacks, ComponentInput, buildOverlays, hasOverlays)
 import Chartjs.Config (toChartJsConfig)
 import Chartjs.FFI (ChartInstance, createChart, updateChart, destroyChart, createChartWithCallbacks, updateChartWithCallbacks)
-import Chartjs.Types (ChartConfig, ChartOptions, ChartType(..), Dataset, ParsingConfig, Color(..), CanvasGradient, CanvasPattern, css, chartTypeToString, defaultConfig, defaultDataset, defaultOptions, defaultParsingConfig)
+import Chartjs.Types (ChartConfig)
 import Data.Either (Either(..))
 import Data.Maybe (Maybe(..))
 import Effect.Aff.Class (class MonadAff)
@@ -24,6 +19,7 @@ import Halogen as H
 import Halogen.HTML as HH
 import Halogen.HTML.Properties as HP
 
+-- | Output messages emitted by the chart component.
 data Output = ChartError String
 
 type State =
@@ -40,6 +36,7 @@ data Action
 canvasRef :: H.RefLabel
 canvasRef = H.RefLabel "chartjs-canvas"
 
+-- | Halogen component that renders and manages a Chart.js chart.
 component :: forall query m. MonadAff m => H.Component query ComponentInput Output m
 component =
   H.mkComponent

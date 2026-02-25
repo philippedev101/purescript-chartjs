@@ -4,7 +4,7 @@ module Examples.Basic where
 
 import Prelude
 
-import Chartjs as Chart
+import Chartjs.Halogen as Chart
 import Chartjs.Types (ChartType(..), defaultConfig, defaultDataset, defaultOptions, defaultPluginsConfig, defaultTitleConfig, defaultScaleConfig, fromNumbers, single, perItem, css)
 import Chartjs.Callbacks (simpleInput, defaultCallbacks, ComponentInput)
 import Data.Maybe (Maybe(..))

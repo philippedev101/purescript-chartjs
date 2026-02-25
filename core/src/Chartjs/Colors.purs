@@ -1,3 +1,4 @@
+-- | Gradient, pattern, and color utilities for Chart.js datasets.
 module Chartjs.Colors
   ( ColorStop
   , createLinearGradient
@@ -24,6 +25,7 @@ import Web.HTML.HTMLCanvasElement (HTMLCanvasElement)
 -- Color Stop
 -- ============================================================================
 
+-- | A gradient color stop with an offset (0–1) and CSS color string.
 type ColorStop = { offset :: Number, color :: String }
 
 -- ============================================================================
