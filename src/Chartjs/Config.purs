@@ -3,9 +3,9 @@ module Chartjs.Config
   ( toChartJsConfig
   ) where
 
-import Prelude
+import Prelude (map, ($), (<<<), (<>))
 
-import Chartjs.Types
+import Chartjs.Types (AngleLinesConfig, AnimationConfig, AnimationPropertyConfig, AnimationPropertySetting(..), AnimationSetting(..), AnimationValue(..), AnimationsConfig, ArcElementConfig, BarBorderRadius(..), BarBorderWidth(..), BarElementConfig, BarThickness(..), BorderSkipped(..), ChartConfig, ChartOptions, Clip(..), Color(..), Cutout(..), DataPoint(..), Dataset, DatasetCommonRow, DatasetDefaults, DatasetsDefaults, DecimationConfig, ElementsConfig, Fill(..), FillerConfig, Font, GridConfig, Indexable(..), InteractionConfig, IsoWeekday(..), Label(..), LayoutConfig, LegendConfig, LegendLabelsConfig, LegendTitleConfig, LineElementConfig, Padding(..), ParsingConfig, PluginsConfig, PointElementConfig, PointLabelsConfig, PointStyle(..), Radius, ScaleBorderConfig, ScaleConfig, ScaleDisplay(..), ScaleTitleConfig, SpanGaps(..), Stacked(..), Stepped(..), TicksConfig, TimeConfig, TitleConfig, TitleText(..), TooltipConfig, TransitionConfig, TransitionsConfig, animationTypeToString, axisToString, borderAlignToString, borderSkippedToString, capStyleToString, chartTypeToString, cubicInterpolationModeToString, decimationAlgorithmToString, drawTimeToString, easingToString, interactionModeToString, joinStyleToString, pointStyleToString, positionToString, scaleTypeToString, textAlignToString, timeUnitToString)
 import Data.Argonaut.Core (Json)
 import Data.Argonaut.Core as Json
 import Data.Array (catMaybes)
@@ -14,6 +14,7 @@ import Data.Maybe (Maybe(..))
 import Data.Tuple (Tuple(..))
 import Foreign.Object (Object)
 import Foreign.Object as Object
+import Unsafe.Coerce (unsafeCoerce)
 
 -- ============================================================================
 -- Main Entry Point
@@ -25,7 +26,9 @@ toChartJsConfig cfg =
   jsonObject
     [ Tuple "type" (Json.fromString (chartTypeToString cfg.chartType))
     , Tuple "data" (jsonObject $ catMaybes
-        [ Just (Tuple "labels" (Json.fromArray (map Json.fromString cfg.labels)))
+        [ Just (Tuple "labels" (Json.fromArray (map labelToJson cfg.labels)))
+        , opt "xLabels" (\ls -> Json.fromArray (map Json.fromString ls)) cfg.xLabels
+        , opt "yLabels" (\ls -> Json.fromArray (map Json.fromString ls)) cfg.yLabels
         , Just (Tuple "datasets" (Json.fromArray (map datasetToJson cfg.datasets)))
         ])
     , Tuple "options" (optionsToJson cfg.options)
@@ -37,87 +40,115 @@ toChartJsConfig cfg =
 
 datasetToJson :: Dataset -> Json
 datasetToJson ds =
-  jsonObject $ catMaybes
-    [ -- Core
-      Just (Tuple "label" (Json.fromString ds.label))
+  jsonObject $ catMaybes $
+    [ Just (Tuple "label" (Json.fromString ds.label))
     , Just (Tuple "data" (Json.fromArray (map dataPointToJson ds."data")))
-    , opt "parsing" parsingToJson ds.parsing
-    -- Common styling
-    , optI "backgroundColor" colorToJson ds.backgroundColor
-    , optI "borderColor" colorToJson ds.borderColor
-    , optI "borderWidth" Json.fromNumber ds.borderWidth
-    , optB "hidden" ds.hidden
-    , opt "order" (Json.fromNumber <<< toNumber) ds.order
-    , optS "stack" ds.stack
-    , optN "clip" ds.clip
-    , opt "indexAxis" (Json.fromString <<< axisToString) ds.indexAxis
-    -- Hover common
-    , optI "hoverBackgroundColor" colorToJson ds.hoverBackgroundColor
-    , optI "hoverBorderColor" colorToJson ds.hoverBorderColor
-    , optI "hoverBorderWidth" Json.fromNumber ds.hoverBorderWidth
-    -- Line / Radar
-    , opt "fill" fillToJson ds.fill
-    , optN "tension" ds.tension
-    , opt "cubicInterpolationMode" (Json.fromString <<< cubicInterpolationModeToString) ds.cubicInterpolationMode
-    , opt "stepped" steppedToJson ds.stepped
-    , optB "spanGaps" ds.spanGaps
-    , optB "showLine" ds.showLine
-    , opt "borderCapStyle" (Json.fromString <<< capStyleToString) ds.borderCapStyle
-    , opt "borderDash" numArrayToJson ds.borderDash
-    , optN "borderDashOffset" ds.borderDashOffset
-    , optI "borderJoinStyle" (Json.fromString <<< joinStyleToString) ds.borderJoinStyle
-    -- Line hover
-    , opt "hoverBorderCapStyle" (Json.fromString <<< capStyleToString) ds.hoverBorderCapStyle
-    , opt "hoverBorderDash" numArrayToJson ds.hoverBorderDash
-    , optN "hoverBorderDashOffset" ds.hoverBorderDashOffset
-    , optI "hoverBorderJoinStyle" (Json.fromString <<< joinStyleToString) ds.hoverBorderJoinStyle
-    -- Point
-    , optI "pointStyle" pointStyleToJson ds.pointStyle
-    , optI "pointRadius" Json.fromNumber ds.pointRadius
-    , optI "pointBackgroundColor" colorToJson ds.pointBackgroundColor
-    , optI "pointBorderColor" colorToJson ds.pointBorderColor
-    , optI "pointBorderWidth" Json.fromNumber ds.pointBorderWidth
-    , optI "pointHitRadius" Json.fromNumber ds.pointHitRadius
-    , optI "pointRotation" Json.fromNumber ds.pointRotation
-    -- Point hover
-    , optI "pointHoverRadius" Json.fromNumber ds.pointHoverRadius
-    , optI "pointHoverBackgroundColor" colorToJson ds.pointHoverBackgroundColor
-    , optI "pointHoverBorderColor" colorToJson ds.pointHoverBorderColor
-    , optI "pointHoverBorderWidth" Json.fromNumber ds.pointHoverBorderWidth
-    -- Bar
-    , optN "barPercentage" ds.barPercentage
-    , optN "categoryPercentage" ds.categoryPercentage
-    , optN "barThickness" ds.barThickness
-    , optN "maxBarThickness" ds.maxBarThickness
-    , optN "minBarLength" ds.minBarLength
-    , optI "borderSkipped" borderSkippedToJson ds.borderSkipped
-    , optI "borderRadius" Json.fromNumber ds.borderRadius
-    , optI "inflateAmount" Json.fromNumber ds.inflateAmount
-    , optB "grouped" ds.grouped
-    , optI "base" Json.fromNumber ds.base
-    , optB "skipNull" ds.skipNull
-    -- Bar hover
-    , optI "hoverBorderRadius" Json.fromNumber ds.hoverBorderRadius
-    -- Pie / Doughnut
-    , optN "circumference" ds.circumference
-    , optI "rotation" Json.fromNumber ds.rotation
-    , optI "offset" Json.fromNumber ds.offset
-    , optN "spacing" ds.spacing
-    , optI "hoverOffset" Json.fromNumber ds.hoverOffset
-    , optN "weight" ds.weight
-    -- Arc
-    , optI "borderAlign" (Json.fromString <<< borderAlignToString) ds.borderAlign
-    -- PolarArea
-    , optI "circular" Json.fromBoolean ds.circular
-    -- Bubble
-    , optI "radius" Json.fromNumber ds.radius
-    , optI "hitRadius" Json.fromNumber ds.hitRadius
-    , optI "hoverRadius" Json.fromNumber ds.hoverRadius
-    -- Misc
-    , optI "drawActiveElementsOnTop" Json.fromBoolean ds.drawActiveElementsOnTop
-    , optS "xAxisID" ds.xAxisID
-    , optS "yAxisID" ds.yAxisID
+    ] <> datasetCommonFields ds
+
+-- | Serialize the fields shared between `Dataset` and `DatasetDefaults`. Used
+-- | by both `datasetToJson` (dataset instances) and `datasetDefaultsToJson`
+-- | (per-chart-type defaults under `options.datasets`).
+datasetCommonFields
+  :: forall r
+   . { | DatasetCommonRow r }
+  -> Array (Maybe (Tuple String Json))
+datasetCommonFields ds =
+  [ opt "parsing" parsingToJson ds.parsing
+  -- Common styling
+  , optI "backgroundColor" colorToJson ds.backgroundColor
+  , optI "borderColor" colorToJson ds.borderColor
+  , optI "borderWidth" barBorderWidthToJson ds.borderWidth
+  , optB "hidden" ds.hidden
+  , opt "order" (Json.fromNumber <<< toNumber) ds.order
+  , optS "stack" ds.stack
+  , opt "clip" clipToJson ds.clip
+  , opt "indexAxis" (Json.fromString <<< axisToString) ds.indexAxis
+  -- Hover common
+  , optI "hoverBackgroundColor" colorToJson ds.hoverBackgroundColor
+  , optI "hoverBorderColor" colorToJson ds.hoverBorderColor
+  , optI "hoverBorderWidth" Json.fromNumber ds.hoverBorderWidth
+  -- Line / Radar
+  , opt "fill" fillToJson ds.fill
+  , optN "tension" ds.tension
+  , opt "cubicInterpolationMode" (Json.fromString <<< cubicInterpolationModeToString) ds.cubicInterpolationMode
+  , opt "stepped" steppedToJson ds.stepped
+  , opt "spanGaps" spanGapsToJson ds.spanGaps
+  , optB "showLine" ds.showLine
+  , opt "borderCapStyle" (Json.fromString <<< capStyleToString) ds.borderCapStyle
+  , opt "borderDash" numArrayToJson ds.borderDash
+  , optN "borderDashOffset" ds.borderDashOffset
+  , optI "borderJoinStyle" (Json.fromString <<< joinStyleToString) ds.borderJoinStyle
+  -- Line hover
+  , opt "hoverBorderCapStyle" (Json.fromString <<< capStyleToString) ds.hoverBorderCapStyle
+  , opt "hoverBorderDash" numArrayToJson ds.hoverBorderDash
+  , optN "hoverBorderDashOffset" ds.hoverBorderDashOffset
+  , optI "hoverBorderJoinStyle" (Json.fromString <<< joinStyleToString) ds.hoverBorderJoinStyle
+  -- Point
+  , optI "pointStyle" pointStyleToJson ds.pointStyle
+  , optI "pointRadius" Json.fromNumber ds.pointRadius
+  , optI "pointBackgroundColor" colorToJson ds.pointBackgroundColor
+  , optI "pointBorderColor" colorToJson ds.pointBorderColor
+  , optI "pointBorderWidth" Json.fromNumber ds.pointBorderWidth
+  , optI "pointHitRadius" Json.fromNumber ds.pointHitRadius
+  , optI "pointRotation" Json.fromNumber ds.pointRotation
+  -- Point hover
+  , optI "pointHoverRadius" Json.fromNumber ds.pointHoverRadius
+  , optI "pointHoverBackgroundColor" colorToJson ds.pointHoverBackgroundColor
+  , optI "pointHoverBorderColor" colorToJson ds.pointHoverBorderColor
+  , optI "pointHoverBorderWidth" Json.fromNumber ds.pointHoverBorderWidth
+  -- Bar
+  , optN "barPercentage" ds.barPercentage
+  , optN "categoryPercentage" ds.categoryPercentage
+  , opt "barThickness" barThicknessToJson ds.barThickness
+  , optN "maxBarThickness" ds.maxBarThickness
+  , optN "minBarLength" ds.minBarLength
+  , optI "borderSkipped" borderSkippedToJson ds.borderSkipped
+  , optI "borderRadius" barBorderRadiusToJson ds.borderRadius
+  , optI "inflateAmount" Json.fromNumber ds.inflateAmount
+  , optB "grouped" ds.grouped
+  , optI "base" Json.fromNumber ds.base
+  , optB "skipNull" ds.skipNull
+  -- Bar hover
+  , optI "hoverBorderRadius" barBorderRadiusToJson ds.hoverBorderRadius
+  -- Pie / Doughnut
+  , optN "circumference" ds.circumference
+  , optI "rotation" Json.fromNumber ds.rotation
+  , optI "offset" Json.fromNumber ds.offset
+  , optN "spacing" ds.spacing
+  , optI "hoverOffset" Json.fromNumber ds.hoverOffset
+  , optN "weight" ds.weight
+  -- Arc
+  , optI "borderAlign" (Json.fromString <<< borderAlignToString) ds.borderAlign
+  -- PolarArea
+  , optI "circular" Json.fromBoolean ds.circular
+  -- Bubble
+  , optI "radius" Json.fromNumber ds.radius
+  , optI "hitRadius" Json.fromNumber ds.hitRadius
+  , optI "hoverRadius" Json.fromNumber ds.hoverRadius
+  -- Misc
+  , optI "drawActiveElementsOnTop" Json.fromBoolean ds.drawActiveElementsOnTop
+  , optS "xAxisID" ds.xAxisID
+  , optS "yAxisID" ds.yAxisID
+  ]
+
+datasetDefaultsToJson :: DatasetDefaults -> Json
+datasetDefaultsToJson = jsonObject <<< catMaybes <<< datasetCommonFields
+
+datasetsDefaultsToJson :: DatasetsDefaults -> Json
+datasetsDefaultsToJson d =
+  jsonObject $ catMaybes
+    [ opt "line" datasetDefaultsToJson d.line
+    , opt "bar" datasetDefaultsToJson d.bar
+    , opt "bubble" datasetDefaultsToJson d.bubble
+    , opt "doughnut" datasetDefaultsToJson d.doughnut
+    , opt "pie" datasetDefaultsToJson d.pie
+    , opt "polarArea" datasetDefaultsToJson d.polarArea
+    , opt "radar" datasetDefaultsToJson d.radar
+    , opt "scatter" datasetDefaultsToJson d.scatter
     ]
+
+radiusToJson :: Radius -> Json
+radiusToJson = cutoutToJson
 
 -- ============================================================================
 -- Options
@@ -133,16 +164,39 @@ optionsToJson o =
     , optS "locale" o.locale
     , opt "indexAxis" (Json.fromString <<< axisToString) o.indexAxis
     , optN "devicePixelRatio" o.devicePixelRatio
+    -- Global defaults
+    , optS "color" o.color
+    , opt "font" fontToJson o.font
+    , optS "backgroundColor" o.backgroundColor
+    , optS "borderColor" o.borderColor
+    , optS "hoverBackgroundColor" o.hoverBackgroundColor
+    , optS "hoverBorderColor" o.hoverBorderColor
+    -- Sub-configs
     , opt "plugins" pluginsToJson o.plugins
     , opt "scales" scalesToJson o.scales
     , opt "animation" animationSettingToJson o.animation
+    , opt "animations" animationsConfigToJson o.animations
+    , opt "transitions" transitionsConfigToJson o.transitions
     , opt "interaction" interactionToJson o.interaction
+    , opt "hover" interactionToJson o.hover
     , opt "layout" layoutToJson o.layout
     , opt "elements" elementsToJson o.elements
+    -- Events
+    , opt "events" (\evts -> Json.fromArray (map Json.fromString evts)) o.events
     -- Pie/Doughnut
-    , optS "cutout" o.cutout
+    , opt "cutout" cutoutToJson o.cutout
     , optN "rotation" o.rotation
     , optN "circumference" o.circumference
+    -- Structural
+    , opt "datasets" datasetsDefaultsToJson o.datasets
+    , opt "parsing" parsingToJson o.parsing
+    , optB "normalized" o.normalized
+    , opt "clip" clipToJson o.clip
+    , opt "radius" radiusToJson o.radius
+    , optI "offset" Json.fromNumber o.offset
+    , optN "spacing" o.spacing
+    , optB "showLine" o.showLine
+    , opt "spanGaps" spanGapsToJson o.spanGaps
     ]
 
 -- ============================================================================
@@ -164,7 +218,7 @@ titleToJson :: TitleConfig -> Json
 titleToJson t =
   jsonObject $ catMaybes
     [ optB "display" t.display
-    , optS "text" t.text
+    , opt "text" titleTextToJson t.text
     , optS "color" t.color
     , opt "font" fontToJson t.font
     , opt "padding" paddingToJson t.padding
@@ -291,7 +345,7 @@ scaleToJson s =
     , optN "suggestedMax" s.suggestedMax
     , optB "beginAtZero" s.beginAtZero
     , optB "reverse" s.reverse
-    , optB "stacked" s.stacked
+    , opt "stacked" stackedToJson s.stacked
     , optN "weight" s.weight
     , optS "bounds" s.bounds
     , optB "offset" s.offset
@@ -304,6 +358,11 @@ scaleToJson s =
     , opt "angleLines" angleLinesToJson s.angleLines
     , opt "pointLabels" pointLabelsToJson s.pointLabels
     , optS "grace" s.grace
+    , optB "clip" s.clip
+    , optS "stack" s.stack
+    , optN "stackWeight" s.stackWeight
+    , optS "axis" s.axis
+    , opt "adapters" (\a -> jsonObject $ catMaybes [opt "date" (\d -> unsafeCoerce d :: Json) a.date]) s.adapters
     , optB "alignToPixels" s.alignToPixels
     , optS "backgroundColor" s.backgroundColor
     ]
@@ -313,7 +372,7 @@ scaleTitleToJson st =
   jsonObject $ catMaybes
     [ optB "display" st.display
     , opt "align" (Json.fromString <<< textAlignToString) st.align
-    , optS "text" st.text
+    , opt "text" titleTextToJson st.text
     , optS "color" st.color
     , opt "font" fontToJson st.font
     , opt "padding" paddingToJson st.padding
@@ -340,6 +399,9 @@ ticksToJson t =
     , opt "count" (Json.fromNumber <<< toNumber) t.count
     , optN "precision" t.precision
     , optN "stepSize" t.stepSize
+    , opt "format" (\f -> unsafeCoerce f :: Json) t.format
+    , optS "source" t.source
+    , opt "major" (\m -> jsonObject $ catMaybes [optB "enabled" m.enabled]) t.major
     , optB "showLabelBackdrop" t.showLabelBackdrop
     , optS "backdropColor" t.backdropColor
     , opt "backdropPadding" paddingToJson t.backdropPadding
@@ -357,6 +419,10 @@ gridToJson g =
     , optB "drawOnChartArea" g.drawOnChartArea
     , optB "drawTicks" g.drawTicks
     , optN "tickLength" g.tickLength
+    , optS "tickColor" g.tickColor
+    , optN "tickWidth" g.tickWidth
+    , opt "tickBorderDash" numArrayToJson g.tickBorderDash
+    , optN "tickBorderDashOffset" g.tickBorderDashOffset
     , optB "offset" g.offset
     , optB "circular" g.circular
     , optN "z" g.z
@@ -380,8 +446,10 @@ timeToJson t =
     , optS "tooltipFormat" t.tooltipFormat
     , optS "parser" t.parser
     , opt "round" (Json.fromString <<< timeUnitToString) t.round
-    , optB "isoWeekday" t.isoWeekday
+    , opt "isoWeekday" isoWeekdayToJson t.isoWeekday
     , opt "minUnit" (Json.fromString <<< timeUnitToString) t.minUnit
+    , opt "displayFormats" (\df -> Json.fromObject (map Json.fromString df)) t.displayFormats
+    , optB "offsetAfterAutoskip" t.offsetAfterAutoskip
     ]
 
 angleLinesToJson :: AngleLinesConfig -> Json
@@ -402,6 +470,9 @@ pointLabelsToJson p =
     , opt "font" fontToJson p.font
     , optN "padding" p.padding
     , optB "centerPointLabels" p.centerPointLabels
+    , optS "backdropColor" p.backdropColor
+    , optN "backdropPadding" p.backdropPadding
+    , optN "borderRadius" p.borderRadius
     ]
 
 -- ============================================================================
@@ -420,7 +491,50 @@ animationToJson a =
     , opt "easing" (Json.fromString <<< easingToString) a.easing
     , optN "delay" a.delay
     , optB "loop" a.loop
+    , opt "from" animationValueToJson a.from
+    , opt "to" animationValueToJson a.to
+    , opt "type" (Json.fromString <<< animationTypeToString) a."type"
+    , opt "properties" (\ps -> Json.fromArray (map Json.fromString ps)) a.properties
+    , optB "animateRotate" a.animateRotate
+    , optB "animateScale" a.animateScale
     ]
+
+animationValueToJson :: AnimationValue -> Json
+animationValueToJson = case _ of
+  AVNumber n -> Json.fromNumber n
+  AVColor s -> Json.fromString s
+  AVBoolean b -> Json.fromBoolean b
+
+animationPropertyConfigToJson :: AnimationPropertyConfig -> Json
+animationPropertyConfigToJson a =
+  jsonObject $ catMaybes
+    [ optN "duration" a.duration
+    , opt "easing" (Json.fromString <<< easingToString) a.easing
+    , optN "delay" a.delay
+    , optB "loop" a.loop
+    , opt "type" (Json.fromString <<< animationTypeToString) a."type"
+    , opt "from" animationValueToJson a.from
+    , opt "to" animationValueToJson a.to
+    , opt "properties" (\ps -> Json.fromArray (map Json.fromString ps)) a.properties
+    ]
+
+animationPropertySettingToJson :: AnimationPropertySetting -> Json
+animationPropertySettingToJson = case _ of
+  AnimationPropertyDisabled -> Json.fromBoolean false
+  AnimationPropertyEnabled cfg -> animationPropertyConfigToJson cfg
+
+animationsConfigToJson :: AnimationsConfig -> Json
+animationsConfigToJson = Json.fromObject <<< map animationPropertySettingToJson
+
+transitionConfigToJson :: TransitionConfig -> Json
+transitionConfigToJson t =
+  jsonObject $ catMaybes
+    [ opt "animation" animationToJson t.animation
+    , opt "animations" animationsConfigToJson t.animations
+    ]
+
+transitionsConfigToJson :: TransitionsConfig -> Json
+transitionsConfigToJson = Json.fromObject <<< map transitionConfigToJson
 
 interactionToJson :: InteractionConfig -> Json
 interactionToJson i =
@@ -516,11 +630,12 @@ arcElementToJson a =
 -- ============================================================================
 
 parsingToJson :: ParsingConfig -> Json
-parsingToJson p = case p.xAxisKey, p.yAxisKey of
-  Nothing, Nothing -> Json.fromBoolean false
-  _, _ -> jsonObject $ catMaybes
+parsingToJson p = case p.xAxisKey, p.yAxisKey, p.key of
+  Nothing, Nothing, Nothing -> Json.fromBoolean false
+  _, _, _ -> jsonObject $ catMaybes
     [ optS "xAxisKey" p.xAxisKey
     , optS "yAxisKey" p.yAxisKey
+    , optS "key" p.key
     ]
 
 dataPointToJson :: DataPoint -> Json
@@ -531,11 +646,20 @@ dataPointToJson = case _ of
     [ Tuple "x" (Json.fromNumber x)
     , Tuple "y" (Json.fromNumber y)
     ]
+  XYString x y -> jsonObject
+    [ Tuple "x" (Json.fromString x)
+    , Tuple "y" (Json.fromNumber y)
+    ]
   BubbleXYR x y r -> jsonObject
     [ Tuple "x" (Json.fromNumber x)
     , Tuple "y" (Json.fromNumber y)
     , Tuple "r" (Json.fromNumber r)
     ]
+  FloatingBar lo hi -> Json.fromArray
+    [ Json.fromNumber lo
+    , Json.fromNumber hi
+    ]
+  ObjectPoint obj -> Json.fromObject obj
 
 fillToJson :: Fill -> Json
 fillToJson = case _ of
@@ -599,6 +723,75 @@ borderSkippedToJson :: BorderSkipped -> Json
 borderSkippedToJson = case _ of
   BSFalse -> Json.fromBoolean false
   bs -> Json.fromString (borderSkippedToString bs)
+
+spanGapsToJson :: SpanGaps -> Json
+spanGapsToJson = case _ of
+  SpanGapsEnabled -> Json.fromBoolean true
+  SpanGapsDisabled -> Json.fromBoolean false
+  SpanGapsMax n -> Json.fromNumber n
+
+clipToJson :: Clip -> Json
+clipToJson = case _ of
+  ClipUniform n -> Json.fromNumber n
+  ClipPerSide s -> jsonObject
+    [ Tuple "left" (Json.fromNumber s.left)
+    , Tuple "top" (Json.fromNumber s.top)
+    , Tuple "right" (Json.fromNumber s.right)
+    , Tuple "bottom" (Json.fromNumber s.bottom)
+    ]
+  ClipDisabled -> Json.fromBoolean false
+
+stackedToJson :: Stacked -> Json
+stackedToJson = case _ of
+  StackedTrue -> Json.fromBoolean true
+  StackedFalse -> Json.fromBoolean false
+  StackedSingle -> Json.fromString "single"
+
+cutoutToJson :: Cutout -> Json
+cutoutToJson = case _ of
+  CutoutPixels n -> Json.fromNumber n
+  CutoutPercent s -> Json.fromString s
+
+barThicknessToJson :: BarThickness -> Json
+barThicknessToJson = case _ of
+  BarThicknessFixed n -> Json.fromNumber n
+  BarThicknessFlex -> Json.fromString "flex"
+
+isoWeekdayToJson :: IsoWeekday -> Json
+isoWeekdayToJson = case _ of
+  IsoWeekdayEnabled -> Json.fromBoolean true
+  IsoWeekdayDisabled -> Json.fromBoolean false
+  IsoWeekdayIndex n -> Json.fromNumber (toNumber n)
+
+barBorderWidthToJson :: BarBorderWidth -> Json
+barBorderWidthToJson = case _ of
+  BarBorderWidthUniform n -> Json.fromNumber n
+  BarBorderWidthPerSide s -> jsonObject $ catMaybes
+    [ optN "top" s.top
+    , optN "right" s.right
+    , optN "bottom" s.bottom
+    , optN "left" s.left
+    ]
+
+barBorderRadiusToJson :: BarBorderRadius -> Json
+barBorderRadiusToJson = case _ of
+  BarBorderRadiusUniform n -> Json.fromNumber n
+  BarBorderRadiusPerCorner c -> jsonObject
+    [ Tuple "topLeft" (Json.fromNumber c.topLeft)
+    , Tuple "topRight" (Json.fromNumber c.topRight)
+    , Tuple "bottomLeft" (Json.fromNumber c.bottomLeft)
+    , Tuple "bottomRight" (Json.fromNumber c.bottomRight)
+    ]
+
+labelToJson :: Label -> Json
+labelToJson = case _ of
+  SingleLine s -> Json.fromString s
+  MultiLine arr -> Json.fromArray (map Json.fromString arr)
+
+titleTextToJson :: TitleText -> Json
+titleTextToJson = case _ of
+  TitleSingle s -> Json.fromString s
+  TitleMulti arr -> Json.fromArray (map Json.fromString arr)
 
 -- ============================================================================
 -- Helpers

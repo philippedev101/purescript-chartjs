@@ -27,6 +27,18 @@ module Chartjs.Types
   , Padding(..)
   , AnimationSetting(..)
   , ScaleDisplay(..)
+  -- Union Types
+  , SpanGaps(..)
+  , Clip(..)
+  , Stacked(..)
+  , Cutout(..)
+  , BarThickness(..)
+  , IsoWeekday(..)
+  , BarBorderWidth(..)
+  , BarBorderRadius(..)
+  , ArcBorderRadius(..)
+  , Label(..)
+  , TitleText(..)
   -- Color
   , Color(..)
   , CanvasGradient
@@ -35,7 +47,11 @@ module Chartjs.Types
   -- Font
   , Font
   -- Dataset
+  , DatasetCommonRow
   , Dataset
+  , DatasetDefaults
+  , DatasetsDefaults
+  , Radius
   -- Scale
   , ScaleTitleConfig
   , TicksConfig
@@ -56,8 +72,20 @@ module Chartjs.Types
   , PluginsConfig
   -- Animation
   , AnimationConfig
+  , AnimationType(..)
+  , animationTypeToString
+  , AnimationValue(..)
+  , AnimationPropertySetting(..)
+  , AnimationPropertyConfig
+  , AnimationsConfig
+  , TransitionConfig
+  , TransitionsConfig
+  , defaultAnimationPropertyConfig
+  , defaultTransitionConfig
   -- Interaction
   , InteractionConfig
+  , InteractionOptions
+  , InteractionItem
   -- Layout
   , LayoutConfig
   -- Elements
@@ -71,6 +99,8 @@ module Chartjs.Types
   , ChartConfig
   -- Defaults
   , defaultDataset
+  , defaultDatasetDefaults
+  , defaultDatasetsDefaults
   , defaultFont
   , defaultScaleTitleConfig
   , defaultTicksConfig
@@ -90,6 +120,7 @@ module Chartjs.Types
   , defaultPluginsConfig
   , defaultAnimationConfig
   , defaultInteractionConfig
+  , defaultInteractionOptions
   , defaultLayoutConfig
   , defaultPointElementConfig
   , defaultLineElementConfig
@@ -106,16 +137,20 @@ module Chartjs.Types
   , perItem
   , fromNumbers
   , fromXY
+  , fromXYString
   , fromBubble
+  , fromFloatingBar
   , uniformPadding
   ) where
 
 import Prelude
 
+import Data.Argonaut.Core (Json)
 import Data.Generic.Rep (class Generic)
 import Data.Maybe (Maybe(..))
 import Data.Show.Generic (genericShow)
 import Data.Tuple (Tuple(..))
+import Foreign (Foreign)
 import Foreign.Object (Object)
 
 -- ============================================================================
@@ -443,11 +478,29 @@ data DataPoint
   = Value Number
   | Null
   | XY Number Number
+  | XYString String Number           -- for time/category x-axis
   | BubbleXYR Number Number Number
+  | FloatingBar Number Number        -- yMin, yMax for range bars
+  | ObjectPoint (Object Json)        -- escape hatch for arbitrary data
 
-derive instance Eq DataPoint
-derive instance Generic DataPoint _
-instance Show DataPoint where show = genericShow
+instance Eq DataPoint where
+  eq (Value a) (Value b) = a == b
+  eq Null Null = true
+  eq (XY x1 y1) (XY x2 y2) = x1 == x2 && y1 == y2
+  eq (XYString x1 y1) (XYString x2 y2) = x1 == x2 && y1 == y2
+  eq (BubbleXYR x1 y1 r1) (BubbleXYR x2 y2 r2) = x1 == x2 && y1 == y2 && r1 == r2
+  eq (FloatingBar lo1 hi1) (FloatingBar lo2 hi2) = lo1 == lo2 && hi1 == hi2
+  eq (ObjectPoint _) (ObjectPoint _) = false
+  eq _ _ = false
+
+instance Show DataPoint where
+  show (Value n) = "(Value " <> show n <> ")"
+  show Null = "Null"
+  show (XY x y) = "(XY " <> show x <> " " <> show y <> ")"
+  show (XYString x y) = "(XYString " <> show x <> " " <> show y <> ")"
+  show (BubbleXYR x y r) = "(BubbleXYR " <> show x <> " " <> show y <> " " <> show r <> ")"
+  show (FloatingBar lo hi) = "(FloatingBar " <> show lo <> " " <> show hi <> ")"
+  show (ObjectPoint _) = "(ObjectPoint ...)"
 
 -- | Fill target for line/area charts.
 data Fill
@@ -505,6 +558,96 @@ derive instance Generic ScaleDisplay _
 instance Show ScaleDisplay where show = genericShow
 
 -- ============================================================================
+-- Union Types (for fields that accept multiple JS types)
+-- ============================================================================
+
+-- | `spanGaps` accepts boolean or number (max gap size in axis units).
+data SpanGaps = SpanGapsEnabled | SpanGapsDisabled | SpanGapsMax Number
+
+derive instance Eq SpanGaps
+derive instance Generic SpanGaps _
+instance Show SpanGaps where show = genericShow
+
+-- | `clip` accepts number, per-side object, or false.
+data Clip
+  = ClipUniform Number
+  | ClipPerSide { left :: Number, top :: Number, right :: Number, bottom :: Number }
+  | ClipDisabled
+
+derive instance Eq Clip
+derive instance Generic Clip _
+instance Show Clip where show = genericShow
+
+-- | `stacked` accepts boolean or "single" (stacks positive+negative together).
+data Stacked = StackedTrue | StackedFalse | StackedSingle
+
+derive instance Eq Stacked
+derive instance Generic Stacked _
+instance Show Stacked where show = genericShow
+
+-- | `cutout` accepts number (pixels) or string (percentage like "50%").
+data Cutout = CutoutPixels Number | CutoutPercent String
+
+derive instance Eq Cutout
+derive instance Generic Cutout _
+instance Show Cutout where show = genericShow
+
+-- | `barThickness` accepts number or "flex".
+data BarThickness = BarThicknessFixed Number | BarThicknessFlex
+
+derive instance Eq BarThickness
+derive instance Generic BarThickness _
+instance Show BarThickness where show = genericShow
+
+-- | `isoWeekday` accepts boolean or number (0-6 weekday index).
+data IsoWeekday = IsoWeekdayEnabled | IsoWeekdayDisabled | IsoWeekdayIndex Int
+
+derive instance Eq IsoWeekday
+derive instance Generic IsoWeekday _
+instance Show IsoWeekday where show = genericShow
+
+-- | Bar chart `borderWidth` as uniform number or per-side object.
+data BarBorderWidth
+  = BarBorderWidthUniform Number
+  | BarBorderWidthPerSide { top :: Maybe Number, right :: Maybe Number, bottom :: Maybe Number, left :: Maybe Number }
+
+derive instance Eq BarBorderWidth
+derive instance Generic BarBorderWidth _
+instance Show BarBorderWidth where show = genericShow
+
+-- | Bar chart `borderRadius` as uniform number or per-corner object.
+data BarBorderRadius
+  = BarBorderRadiusUniform Number
+  | BarBorderRadiusPerCorner { topLeft :: Number, topRight :: Number, bottomLeft :: Number, bottomRight :: Number }
+
+derive instance Eq BarBorderRadius
+derive instance Generic BarBorderRadius _
+instance Show BarBorderRadius where show = genericShow
+
+-- | Arc `borderRadius` as uniform number or per-corner object.
+data ArcBorderRadius
+  = ArcBorderRadiusUniform Number
+  | ArcBorderRadiusPerCorner { outerStart :: Number, outerEnd :: Number, innerStart :: Number, innerEnd :: Number }
+
+derive instance Eq ArcBorderRadius
+derive instance Generic ArcBorderRadius _
+instance Show ArcBorderRadius where show = genericShow
+
+-- | Multi-line label: single string or array of strings.
+data Label = SingleLine String | MultiLine (Array String)
+
+derive instance Eq Label
+derive instance Generic Label _
+instance Show Label where show = genericShow
+
+-- | Title/subtitle text: single string or array of strings for multi-line.
+data TitleText = TitleSingle String | TitleMulti (Array String)
+
+derive instance Eq TitleText
+derive instance Generic TitleText _
+instance Show TitleText where show = genericShow
+
+-- ============================================================================
 -- Color
 -- ============================================================================
 
@@ -551,29 +694,31 @@ type Font =
 -- ============================================================================
 
 -- | Custom parsing keys for mapping data object properties to axes.
+-- | Use `xAxisKey`/`yAxisKey` for cartesian charts, `key` for radial charts (pie/doughnut/radar).
 type ParsingConfig =
   { xAxisKey :: Maybe String
   , yAxisKey :: Maybe String
+  , key :: Maybe String              -- single-value key for pie/doughnut/radar/polarArea
   }
 
 -- ============================================================================
 -- Dataset (comprehensive, all chart types unified)
 -- ============================================================================
 
--- | Unified dataset configuration covering all Chart.js chart types.
-type Dataset =
-  { -- Core
-    label :: String
-  , "data" :: Array DataPoint
-  , parsing :: Maybe ParsingConfig
+-- | Row of dataset configuration fields shared between instances (`Dataset`)
+-- | and per-type defaults (`DatasetDefaults`). Parameterised by `r` so the row
+-- | can be extended with identity fields (label/data) to form `Dataset`, or
+-- | closed (with `()`) to form `DatasetDefaults`.
+type DatasetCommonRow r =
+  ( parsing :: Maybe ParsingConfig
   -- Common styling
   , backgroundColor :: Maybe (Indexable Color)
   , borderColor :: Maybe (Indexable Color)
-  , borderWidth :: Maybe (Indexable Number)
+  , borderWidth :: Maybe (Indexable BarBorderWidth)
   , hidden :: Maybe Boolean
   , order :: Maybe Int
   , stack :: Maybe String
-  , clip :: Maybe Number
+  , clip :: Maybe Clip
   , indexAxis :: Maybe Axis
   -- Hover (common)
   , hoverBackgroundColor :: Maybe (Indexable Color)
@@ -584,7 +729,7 @@ type Dataset =
   , tension :: Maybe Number
   , cubicInterpolationMode :: Maybe CubicInterpolationMode
   , stepped :: Maybe Stepped
-  , spanGaps :: Maybe Boolean
+  , spanGaps :: Maybe SpanGaps
   , showLine :: Maybe Boolean
   , borderCapStyle :: Maybe CapStyle
   , borderDash :: Maybe (Array Number)
@@ -611,17 +756,17 @@ type Dataset =
   -- Bar
   , barPercentage :: Maybe Number
   , categoryPercentage :: Maybe Number
-  , barThickness :: Maybe Number
+  , barThickness :: Maybe BarThickness
   , maxBarThickness :: Maybe Number
   , minBarLength :: Maybe Number
   , borderSkipped :: Maybe (Indexable BorderSkipped)
-  , borderRadius :: Maybe (Indexable Number)
+  , borderRadius :: Maybe (Indexable BarBorderRadius)
   , inflateAmount :: Maybe (Indexable Number)
   , grouped :: Maybe Boolean
   , base :: Maybe (Indexable Number)
   , skipNull :: Maybe Boolean
   -- Bar hover
-  , hoverBorderRadius :: Maybe (Indexable Number)
+  , hoverBorderRadius :: Maybe (Indexable BarBorderRadius)
   -- Pie / Doughnut
   , circumference :: Maybe Number
   , rotation :: Maybe (Indexable Number)
@@ -641,7 +786,37 @@ type Dataset =
   , drawActiveElementsOnTop :: Maybe (Indexable Boolean)
   , xAxisID :: Maybe String
   , yAxisID :: Maybe String
+  | r
+  )
+
+-- | Unified dataset configuration covering all Chart.js chart types.
+type Dataset =
+  { label :: String
+  , "data" :: Array DataPoint
+  | DatasetCommonRow ()
   }
+
+-- | Dataset defaults — same shape as `Dataset` minus the identity fields
+-- | (`label`, `data`). Used as the value type of per-chart-type entries in
+-- | `DatasetsDefaults` (`options.datasets.line`, `options.datasets.bar`, ...).
+type DatasetDefaults = { | DatasetCommonRow () }
+
+-- | Per-chart-type dataset defaults (`options.datasets` in Chart.js). Each
+-- | entry supplies default field values for datasets of that chart type.
+type DatasetsDefaults =
+  { line :: Maybe DatasetDefaults
+  , bar :: Maybe DatasetDefaults
+  , bubble :: Maybe DatasetDefaults
+  , doughnut :: Maybe DatasetDefaults
+  , pie :: Maybe DatasetDefaults
+  , polarArea :: Maybe DatasetDefaults
+  , radar :: Maybe DatasetDefaults
+  , scatter :: Maybe DatasetDefaults
+  }
+
+-- | Outer radius for pie/doughnut charts. Same shape as `Cutout`: pixels or
+-- | percentage string (e.g. `"100%"`).
+type Radius = Cutout
 
 -- ============================================================================
 -- Scale Configuration
@@ -651,7 +826,7 @@ type Dataset =
 type ScaleTitleConfig =
   { display :: Maybe Boolean
   , align :: Maybe TextAlign
-  , text :: Maybe String
+  , text :: Maybe TitleText
   , color :: Maybe String
   , font :: Maybe Font
   , padding :: Maybe Padding
@@ -675,10 +850,15 @@ type TicksConfig =
   , mirror :: Maybe Boolean
   , maxTicksLimit :: Maybe Int
   , sampleSize :: Maybe Int
-  -- Linear / Logarithmic
+  -- Linear / Logarithmic / Radial
   , count :: Maybe Int
   , precision :: Maybe Number
   , stepSize :: Maybe Number
+  , format :: Maybe Foreign            -- Intl.NumberFormat options
+  -- Time
+  , source :: Maybe String             -- "auto" | "data" | "labels"
+  -- Major ticks
+  , major :: Maybe { enabled :: Maybe Boolean }
   -- Radial
   , showLabelBackdrop :: Maybe Boolean
   , backdropColor :: Maybe String
@@ -697,6 +877,10 @@ type GridConfig =
   , drawOnChartArea :: Maybe Boolean
   , drawTicks :: Maybe Boolean
   , tickLength :: Maybe Number
+  , tickColor :: Maybe String
+  , tickWidth :: Maybe Number
+  , tickBorderDash :: Maybe (Array Number)
+  , tickBorderDashOffset :: Maybe Number
   , offset :: Maybe Boolean
   , circular :: Maybe Boolean
   , z :: Maybe Number
@@ -718,8 +902,10 @@ type TimeConfig =
   , tooltipFormat :: Maybe String
   , parser :: Maybe String
   , round :: Maybe TimeUnit
-  , isoWeekday :: Maybe Boolean
+  , isoWeekday :: Maybe IsoWeekday
   , minUnit :: Maybe TimeUnit
+  , displayFormats :: Maybe (Object String)   -- map of unit to format string
+  , offsetAfterAutoskip :: Maybe Boolean
   }
 
 -- | Radial scale angle line configuration.
@@ -738,6 +924,9 @@ type PointLabelsConfig =
   , font :: Maybe Font
   , padding :: Maybe Number
   , centerPointLabels :: Maybe Boolean
+  , backdropColor :: Maybe String
+  , backdropPadding :: Maybe Number
+  , borderRadius :: Maybe Number
   }
 
 -- | Full scale axis configuration.
@@ -752,7 +941,7 @@ type ScaleConfig =
   , suggestedMax :: Maybe Number
   , beginAtZero :: Maybe Boolean
   , reverse :: Maybe Boolean
-  , stacked :: Maybe Boolean
+  , stacked :: Maybe Stacked
   , weight :: Maybe Number
   , bounds :: Maybe String          -- "ticks" | "data"
   , offset :: Maybe Boolean
@@ -768,6 +957,13 @@ type ScaleConfig =
   , pointLabels :: Maybe PointLabelsConfig
   -- Linear
   , grace :: Maybe String           -- number or percentage "5%"
+  -- Cartesian
+  , clip :: Maybe Boolean
+  , stack :: Maybe String
+  , stackWeight :: Maybe Number
+  , axis :: Maybe String            -- "x" | "y"
+  -- Time scale adapters
+  , adapters :: Maybe { date :: Maybe Foreign }
   -- Misc
   , alignToPixels :: Maybe Boolean
   , backgroundColor :: Maybe String
@@ -780,7 +976,7 @@ type ScaleConfig =
 -- | Chart title (or subtitle) plugin configuration.
 type TitleConfig =
   { display :: Maybe Boolean
-  , text :: Maybe String
+  , text :: Maybe TitleText
   , color :: Maybe String
   , font :: Maybe Font
   , padding :: Maybe Padding
@@ -900,18 +1096,84 @@ type PluginsConfig =
 -- Animation
 -- ============================================================================
 
--- | Animation timing and easing configuration.
+-- | Animation interpolation type.
+data AnimationType = ATNumber | ATColor | ATBoolean
+
+derive instance Eq AnimationType
+derive instance Generic AnimationType _
+instance Show AnimationType where show = genericShow
+
+-- | Convert to the Chart.js string representation.
+animationTypeToString :: AnimationType -> String
+animationTypeToString = case _ of
+  ATNumber -> "number"
+  ATColor -> "color"
+  ATBoolean -> "boolean"
+
+-- | A value used as animation start/end point.
+data AnimationValue
+  = AVNumber Number
+  | AVColor String
+  | AVBoolean Boolean
+
+derive instance Eq AnimationValue
+derive instance Generic AnimationValue _
+instance Show AnimationValue where show = genericShow
+
+-- | Animation timing and easing configuration (tier 1).
 type AnimationConfig =
   { duration :: Maybe Number
   , easing :: Maybe Easing
   , delay :: Maybe Number
   , loop :: Maybe Boolean
+  , from :: Maybe AnimationValue
+  , to :: Maybe AnimationValue
+  , "type" :: Maybe AnimationType
+  , properties :: Maybe (Array String)
+  -- Pie/Doughnut/PolarArea specific
+  , animateRotate :: Maybe Boolean
+  , animateScale :: Maybe Boolean
   }
 
 -- AnimationSetting instances (defined after AnimationConfig)
 derive instance Eq AnimationSetting
 derive instance Generic AnimationSetting _
 instance Show AnimationSetting where show = genericShow
+
+-- | Per-property animation config (used in tier 2 `options.animations`).
+type AnimationPropertyConfig =
+  { duration :: Maybe Number
+  , easing :: Maybe Easing
+  , delay :: Maybe Number
+  , loop :: Maybe Boolean
+  , "type" :: Maybe AnimationType
+  , from :: Maybe AnimationValue
+  , to :: Maybe AnimationValue
+  , properties :: Maybe (Array String)
+  }
+
+-- | A per-property animation entry: enabled with config, or disabled (`false`).
+data AnimationPropertySetting
+  = AnimationPropertyEnabled AnimationPropertyConfig
+  | AnimationPropertyDisabled
+
+derive instance Eq AnimationPropertySetting
+derive instance Generic AnimationPropertySetting _
+instance Show AnimationPropertySetting where show = genericShow
+
+-- | Per-property animation configuration (tier 2).
+-- | Keys are property names or group names (e.g., "colors", "numbers", "x", "tension").
+type AnimationsConfig = Object AnimationPropertySetting
+
+-- | Animation overrides for a specific update mode (tier 3).
+type TransitionConfig =
+  { animation :: Maybe AnimationConfig
+  , animations :: Maybe AnimationsConfig
+  }
+
+-- | Per-mode transition overrides (tier 3).
+-- | Keys are mode names: "active", "hide", "show", "reset", "resize", or custom.
+type TransitionsConfig = Object TransitionConfig
 
 -- ============================================================================
 -- Interaction
@@ -923,6 +1185,25 @@ type InteractionConfig =
   , intersect :: Maybe Boolean
   , axis :: Maybe String             -- "x" | "y" | "xy" | "r"
   , includeInvisible :: Maybe Boolean
+  }
+
+-- | Options passed to `getElementsAtEventForMode`. Matches Chart.js's
+-- | `InteractionOptions` interface — same fields as `InteractionConfig`
+-- | minus `mode` (which is passed as a separate argument to the method).
+type InteractionOptions =
+  { axis :: Maybe String             -- "x" | "y" | "xy" | "r"
+  , intersect :: Maybe Boolean
+  , includeInvisible :: Maybe Boolean
+  }
+
+-- | Single element returned from `getElementsAtEventForMode`. Matches
+-- | Chart.js's `InteractionItem`. `element` is the underlying Chart.js
+-- | element (point, bar, arc, etc.) — opaque, consumers inspect via
+-- | `Foreign` operations if needed.
+type InteractionItem =
+  { element :: Foreign
+  , datasetIndex :: Int
+  , index :: Int
   }
 
 -- ============================================================================
@@ -1016,23 +1297,47 @@ type ChartOptions =
   , locale :: Maybe String
   , indexAxis :: Maybe Axis
   , devicePixelRatio :: Maybe Number
+  -- Global defaults
+  , color :: Maybe String              -- global text/label color (default '#666')
+  , font :: Maybe Font                 -- global font defaults
+  , backgroundColor :: Maybe String    -- global background color
+  , borderColor :: Maybe String        -- global border color
+  , hoverBackgroundColor :: Maybe String
+  , hoverBorderColor :: Maybe String
   -- Sub-configs
   , plugins :: Maybe PluginsConfig
   , scales :: Maybe (Object ScaleConfig)
   , animation :: Maybe AnimationSetting
+  , animations :: Maybe AnimationsConfig     -- tier 2: per-property animation
+  , transitions :: Maybe TransitionsConfig   -- tier 3: per-mode overrides
   , interaction :: Maybe InteractionConfig
+  , hover :: Maybe InteractionConfig   -- hover-specific interaction overrides
   , layout :: Maybe LayoutConfig
   , elements :: Maybe ElementsConfig
+  -- Events
+  , events :: Maybe (Array String)     -- e.g. ['mousemove','mouseout','click','touchstart','touchmove']
   -- Pie/Doughnut top-level
-  , cutout :: Maybe String           -- e.g. "50%" or pixel number as string
+  , cutout :: Maybe Cutout             -- pixels (number) or percentage ("50%")
   , rotation :: Maybe Number
   , circumference :: Maybe Number
+  -- Structural (chart-level dataset defaults & data behavior)
+  , datasets :: Maybe DatasetsDefaults  -- per-chart-type dataset default fields
+  , parsing :: Maybe ParsingConfig      -- chart-level parsing config
+  , normalized :: Maybe Boolean         -- data-optimization flag
+  , clip :: Maybe Clip                  -- chart-level clipping
+  , radius :: Maybe Radius              -- pie/doughnut outer radius
+  , offset :: Maybe (Indexable Number)  -- pie/doughnut arc offset (number or per-item)
+  , spacing :: Maybe Number             -- pie/doughnut arc spacing
+  , showLine :: Maybe Boolean           -- line chart default
+  , spanGaps :: Maybe SpanGaps          -- line chart default
   }
 
 -- | Complete chart configuration: type, data, and options.
 type ChartConfig =
   { chartType :: ChartType
-  , labels :: Array String
+  , labels :: Array Label
+  , xLabels :: Maybe (Array String)  -- alternative x-axis labels
+  , yLabels :: Maybe (Array String)  -- alternative y-axis labels
   , datasets :: Array Dataset
   , options :: ChartOptions
   }
@@ -1126,6 +1431,7 @@ defaultParsingConfig :: ParsingConfig
 defaultParsingConfig =
   { xAxisKey: Nothing
   , yAxisKey: Nothing
+  , key: Nothing
   }
 
 -- | All optional fields set to `Nothing`.
@@ -1160,6 +1466,9 @@ defaultTicksConfig =
   , count: Nothing
   , precision: Nothing
   , stepSize: Nothing
+  , format: Nothing
+  , source: Nothing
+  , major: Nothing
   , showLabelBackdrop: Nothing
   , backdropColor: Nothing
   , backdropPadding: Nothing
@@ -1177,6 +1486,10 @@ defaultGridConfig =
   , drawOnChartArea: Nothing
   , drawTicks: Nothing
   , tickLength: Nothing
+  , tickColor: Nothing
+  , tickWidth: Nothing
+  , tickBorderDash: Nothing
+  , tickBorderDashOffset: Nothing
   , offset: Nothing
   , circular: Nothing
   , z: Nothing
@@ -1202,6 +1515,8 @@ defaultTimeConfig =
   , round: Nothing
   , isoWeekday: Nothing
   , minUnit: Nothing
+  , displayFormats: Nothing
+  , offsetAfterAutoskip: Nothing
   }
 
 -- | All optional fields set to `Nothing`.
@@ -1222,6 +1537,9 @@ defaultPointLabelsConfig =
   , font: Nothing
   , padding: Nothing
   , centerPointLabels: Nothing
+  , backdropColor: Nothing
+  , backdropPadding: Nothing
+  , borderRadius: Nothing
   }
 
 -- | All optional fields set to `Nothing`.
@@ -1250,6 +1568,11 @@ defaultScaleConfig =
   , angleLines: Nothing
   , pointLabels: Nothing
   , grace: Nothing
+  , clip: Nothing
+  , stack: Nothing
+  , stackWeight: Nothing
+  , axis: Nothing
+  , adapters: Nothing
   , alignToPixels: Nothing
   , backgroundColor: Nothing
   }
@@ -1383,6 +1706,32 @@ defaultAnimationConfig =
   , easing: Nothing
   , delay: Nothing
   , loop: Nothing
+  , from: Nothing
+  , to: Nothing
+  , "type": Nothing
+  , properties: Nothing
+  , animateRotate: Nothing
+  , animateScale: Nothing
+  }
+
+-- | All optional fields set to `Nothing`.
+defaultAnimationPropertyConfig :: AnimationPropertyConfig
+defaultAnimationPropertyConfig =
+  { duration: Nothing
+  , easing: Nothing
+  , delay: Nothing
+  , loop: Nothing
+  , "type": Nothing
+  , from: Nothing
+  , to: Nothing
+  , properties: Nothing
+  }
+
+-- | All optional fields set to `Nothing`.
+defaultTransitionConfig :: TransitionConfig
+defaultTransitionConfig =
+  { animation: Nothing
+  , animations: Nothing
   }
 
 -- | All optional fields set to `Nothing`.
@@ -1391,6 +1740,16 @@ defaultInteractionConfig =
   { mode: Nothing
   , intersect: Nothing
   , axis: Nothing
+  , includeInvisible: Nothing
+  }
+
+-- | All optional fields set to `Nothing`. Default options for
+-- | `getElementsAtEventForMode` — Chart.js will use its built-in defaults
+-- | for any field left `Nothing`.
+defaultInteractionOptions :: InteractionOptions
+defaultInteractionOptions =
+  { axis: Nothing
+  , intersect: Nothing
   , includeInvisible: Nothing
   }
 
@@ -1480,15 +1839,116 @@ defaultOptions =
   , locale: Nothing
   , indexAxis: Nothing
   , devicePixelRatio: Nothing
+  , color: Nothing
+  , font: Nothing
+  , backgroundColor: Nothing
+  , borderColor: Nothing
+  , hoverBackgroundColor: Nothing
+  , hoverBorderColor: Nothing
   , plugins: Nothing
   , scales: Nothing
   , animation: Nothing
+  , animations: Nothing
+  , transitions: Nothing
   , interaction: Nothing
+  , hover: Nothing
   , layout: Nothing
   , elements: Nothing
+  , events: Nothing
   , cutout: Nothing
   , rotation: Nothing
   , circumference: Nothing
+  , datasets: Nothing
+  , parsing: Nothing
+  , normalized: Nothing
+  , clip: Nothing
+  , radius: Nothing
+  , offset: Nothing
+  , spacing: Nothing
+  , showLine: Nothing
+  , spanGaps: Nothing
+  }
+
+-- | Default `DatasetDefaults` with all optional fields set to `Nothing`. Use
+-- | as a starting point for per-chart-type defaults in `DatasetsDefaults`.
+defaultDatasetDefaults :: DatasetDefaults
+defaultDatasetDefaults =
+  { parsing: Nothing
+  , backgroundColor: Nothing
+  , borderColor: Nothing
+  , borderWidth: Nothing
+  , hidden: Nothing
+  , order: Nothing
+  , stack: Nothing
+  , clip: Nothing
+  , indexAxis: Nothing
+  , hoverBackgroundColor: Nothing
+  , hoverBorderColor: Nothing
+  , hoverBorderWidth: Nothing
+  , fill: Nothing
+  , tension: Nothing
+  , cubicInterpolationMode: Nothing
+  , stepped: Nothing
+  , spanGaps: Nothing
+  , showLine: Nothing
+  , borderCapStyle: Nothing
+  , borderDash: Nothing
+  , borderDashOffset: Nothing
+  , borderJoinStyle: Nothing
+  , hoverBorderCapStyle: Nothing
+  , hoverBorderDash: Nothing
+  , hoverBorderDashOffset: Nothing
+  , hoverBorderJoinStyle: Nothing
+  , pointStyle: Nothing
+  , pointRadius: Nothing
+  , pointBackgroundColor: Nothing
+  , pointBorderColor: Nothing
+  , pointBorderWidth: Nothing
+  , pointHitRadius: Nothing
+  , pointRotation: Nothing
+  , pointHoverRadius: Nothing
+  , pointHoverBackgroundColor: Nothing
+  , pointHoverBorderColor: Nothing
+  , pointHoverBorderWidth: Nothing
+  , barPercentage: Nothing
+  , categoryPercentage: Nothing
+  , barThickness: Nothing
+  , maxBarThickness: Nothing
+  , minBarLength: Nothing
+  , borderSkipped: Nothing
+  , borderRadius: Nothing
+  , inflateAmount: Nothing
+  , grouped: Nothing
+  , base: Nothing
+  , skipNull: Nothing
+  , hoverBorderRadius: Nothing
+  , circumference: Nothing
+  , rotation: Nothing
+  , offset: Nothing
+  , spacing: Nothing
+  , hoverOffset: Nothing
+  , weight: Nothing
+  , borderAlign: Nothing
+  , circular: Nothing
+  , radius: Nothing
+  , hitRadius: Nothing
+  , hoverRadius: Nothing
+  , drawActiveElementsOnTop: Nothing
+  , xAxisID: Nothing
+  , yAxisID: Nothing
+  }
+
+-- | Default `DatasetsDefaults` with every per-type entry set to `Nothing`.
+defaultDatasetsDefaults :: DatasetsDefaults
+defaultDatasetsDefaults =
+  { line: Nothing
+  , bar: Nothing
+  , bubble: Nothing
+  , doughnut: Nothing
+  , pie: Nothing
+  , polarArea: Nothing
+  , radar: Nothing
+  , scatter: Nothing
   }
 
 -- | Default chart config with `Bar` type, empty labels, and empty datasets.
@@ -1496,6 +1956,8 @@ defaultConfig :: ChartConfig
 defaultConfig =
   { chartType: Bar
   , labels: []
+  , xLabels: Nothing
+  , yLabels: Nothing
   , datasets: []
   , options: defaultOptions
   }
@@ -1523,6 +1985,14 @@ fromXY = map (\(Tuple x y) -> XY x y)
 -- | Convert {x, y, r} records to bubble data points.
 fromBubble :: Array { x :: Number, y :: Number, r :: Number } -> Array DataPoint
 fromBubble = map (\p -> BubbleXYR p.x p.y p.r)
+
+-- | Convert (label, value) tuples to XYString data points (for time/category x-axis).
+fromXYString :: Array (Tuple String Number) -> Array DataPoint
+fromXYString = map (\(Tuple x y) -> XYString x y)
+
+-- | Convert (min, max) tuples to floating bar data points (range bars).
+fromFloatingBar :: Array (Tuple Number Number) -> Array DataPoint
+fromFloatingBar = map (\(Tuple lo hi) -> FloatingBar lo hi)
 
 -- | Create uniform padding.
 uniformPadding :: Number -> Maybe Padding

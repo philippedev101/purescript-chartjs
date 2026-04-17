@@ -2,36 +2,20 @@
 
 A PureScript wrapper for [Chart.js](https://www.chartjs.org/), providing type-safe, config-driven chart rendering via FFI.
 
-This is a monorepo with two packages:
-
-- **`chartjs`** — Core types, config generation, FFI bindings, callbacks, and colors. Framework-agnostic.
-- **`chartjs-halogen`** — A [Halogen](https://github.com/purescript-halogen/purescript-halogen) component wrapping the core library.
+This package is framework-agnostic: it provides types, a JSON config builder, FFI bindings to `chart.js`, and an overlay mechanism for values (callbacks, gradients, patterns) that can't round-trip through JSON. Consumers can use it directly on a canvas element or wrap it in a component for their framework of choice (Halogen, React, etc.).
 
 ## Installation
 
-Add the packages to your `spago.yaml` `extraPackages` (since these aren't in the registry yet):
+Add the package to your `spago.yaml` `extraPackages` (not yet in the registry):
 
 ```yaml
 extraPackages:
   chartjs:
     git: https://your-gitea-instance/you/purescript-chartjs.git
     ref: main
-    subdir: core
-  chartjs-halogen:
-    git: https://your-gitea-instance/you/purescript-chartjs.git
-    ref: main
-    subdir: halogen
 ```
 
-Then add the dependencies you need:
-
 ```yaml
-# For Halogen users (pulls in core automatically):
-dependencies:
-  - chartjs
-  - chartjs-halogen
-
-# For framework-agnostic usage (core only):
 dependencies:
   - chartjs
 ```
@@ -42,23 +26,21 @@ Install the JS dependency:
 bun add chart.js
 ```
 
-## Quick Start (Halogen)
+## Quick Start
 
 ```purescript
 module MyApp where
 
 import Prelude
-import Chartjs.Halogen as Chart
+import Chartjs.Config (toChartJsConfig)
+import Chartjs.FFI (createChart, destroyChart)
 import Chartjs.Types (ChartType(..), defaultConfig, defaultDataset, defaultOptions,
   defaultPluginsConfig, defaultTitleConfig, fromNumbers, single, css)
-import Chartjs.Callbacks (simpleInput)
 import Data.Maybe (Maybe(..))
-import Halogen.HTML as HH
-import Type.Proxy (Proxy(..))
+import Effect (Effect)
+import Web.HTML.HTMLCanvasElement (HTMLCanvasElement)
 
-_chart = Proxy :: Proxy "chart"
-
-myChart = simpleInput $ defaultConfig
+myConfig = defaultConfig
   { chartType = Bar
   , labels = ["Jan", "Feb", "Mar", "Apr"]
   , datasets =
@@ -76,34 +58,14 @@ myChart = simpleInput $ defaultConfig
       }
   }
 
--- In your Halogen render function:
-render state =
-  HH.div_
-    [ HH.slot_ _chart unit Chart.component myChart ]
+render :: HTMLCanvasElement -> Effect Unit
+render canvas = do
+  inst <- createChart canvas (toChartJsConfig myConfig)
+  -- ...later, to clean up:
+  destroyChart inst
 ```
 
-## Framework-Agnostic Usage
-
-Use the core FFI bindings directly to create and manage charts without any framework:
-
-```purescript
-import Chartjs.Config (toChartJsConfig)
-import Chartjs.FFI (createChart, updateChart, destroyChart)
-import Chartjs.Types (defaultConfig, defaultDataset, fromNumbers, ChartType(..))
-
--- Create a chart on a canvas element:
-let json = toChartJsConfig myConfig
-inst <- createChart canvasElement json
-
--- Update with new config:
-let json2 = toChartJsConfig newConfig
-updateChart inst json2
-
--- Clean up:
-destroyChart inst
-```
-
-For charts with callbacks or gradient/pattern colors, use `createChartWithCallbacks` / `updateChartWithCallbacks` with overlays built via `buildOverlays`.
+`createChart` / `updateChart` / `destroyChart` cover the plain case. For charts that carry callbacks, gradients, or patterns (values that don't survive JSON serialization), use `createChartWithCallbacks` / `updateChartWithCallbacks` with overlays built via `buildOverlays`.
 
 ## Chart Types
 
@@ -121,23 +83,26 @@ data ChartType = Line | Bar | Pie | Doughnut | Radar | Scatter | Bubble | PolarA
 |------|-------------|
 | `ChartConfig` | Top-level config: chart type, labels, datasets, options |
 | `Dataset` | A single data series (80+ optional fields matching Chart.js) |
-| `ChartOptions` | Nested options: plugins, scales, animation, interaction, layout, elements |
-| `ComponentInput` | Input record: `{ config :: ChartConfig, callbacks :: Callbacks }` |
+| `DatasetDefaults` | Same shape as `Dataset` minus `label`/`data` — used for per-chart-type defaults |
+| `DatasetsDefaults` | Per-chart-type dataset defaults keyed by chart type (`line`, `bar`, etc.) |
+| `ChartOptions` | Nested options: plugins, scales, animation, interaction, layout, elements, chart-level defaults |
 | `Callbacks` | Optional event handlers: onClick, onHover, onResize, tooltip/legend/tick callbacks |
-| `Output` | Halogen component output: `ChartError String` when Chart.js throws (from `Chartjs.Halogen`) |
+| `ComponentInput` | Convenience record: `{ config :: ChartConfig, callbacks :: Callbacks, updateMode :: Maybe String }` |
 
 ### Defaults
 
 Every config type has a `default*` that sets all optional fields to `Nothing`:
 
 ```purescript
-defaultConfig      :: ChartConfig
-defaultDataset     :: Dataset
-defaultOptions     :: ChartOptions
-defaultPluginsConfig :: PluginsConfig
-defaultTitleConfig :: TitleConfig
-defaultLegendConfig :: LegendConfig
-defaultScaleConfig :: ScaleConfig
+defaultConfig           :: ChartConfig
+defaultDataset          :: Dataset
+defaultDatasetDefaults  :: DatasetDefaults
+defaultDatasetsDefaults :: DatasetsDefaults
+defaultOptions          :: ChartOptions
+defaultPluginsConfig    :: PluginsConfig
+defaultTitleConfig      :: TitleConfig
+defaultLegendConfig     :: LegendConfig
+defaultScaleConfig      :: ScaleConfig
 -- ... and many more
 ```
 
@@ -147,7 +112,7 @@ Use PureScript's record update syntax to override what you need:
 defaultDataset
   { label = "Sales"
   , "data" = fromNumbers [10.0, 20.0, 30.0]
-  , borderWidth = Just 2.0
+  , borderWidth = single (BarBorderWidthUniform 2.0)
   }
 ```
 
@@ -156,9 +121,11 @@ defaultDataset
 Datasets accept `Array DataPoint` with smart constructors:
 
 ```purescript
-fromNumbers :: Array Number -> Array DataPoint    -- simple values
-fromXY :: Array { x :: Number, y :: Number } -> Array DataPoint  -- scatter/line
-fromBubble :: Array { x :: Number, y :: Number, r :: Number } -> Array DataPoint
+fromNumbers     :: Array Number -> Array DataPoint                                 -- simple values
+fromXY          :: Array { x :: Number, y :: Number } -> Array DataPoint            -- scatter/line
+fromXYString    :: Array (Tuple String Number) -> Array DataPoint                   -- categorical x
+fromBubble      :: Array { x :: Number, y :: Number, r :: Number } -> Array DataPoint
+fromFloatingBar :: Array (Tuple Number Number) -> Array DataPoint                   -- [lo, hi] bars
 ```
 
 ### Colors
@@ -176,8 +143,8 @@ css = CSSColor
 Color fields on datasets use `Indexable Color` — either a single color or one per data point:
 
 ```purescript
-single  :: Color -> Maybe (Indexable Color)        -- one color for all points
-perItem :: Array Color -> Maybe (Indexable Color)   -- one color per point
+single  :: forall a. a -> Maybe (Indexable a)        -- one value for all points
+perItem :: forall a. Array a -> Maybe (Indexable a)  -- one value per point
 
 -- Examples:
 backgroundColor = single (css "#4CAF50")
@@ -189,7 +156,7 @@ Gradients and patterns are created via effectful FFI calls:
 ```purescript
 createLinearGradient :: HTMLCanvasElement -> { x0, y0, x1, y1 :: Number } -> Array ColorStop -> Effect CanvasGradient
 createRadialGradient :: HTMLCanvasElement -> { x0, y0, r0, x1, y1, r1 :: Number } -> Array ColorStop -> Effect CanvasGradient
-createPattern :: HTMLCanvasElement -> image -> String -> Effect CanvasPattern
+createPattern        :: HTMLCanvasElement -> image -> String -> Effect CanvasPattern
 ```
 
 ### Scales
@@ -202,37 +169,57 @@ import Data.Tuple (Tuple(..))
 
 options = defaultOptions
   { scales = Just $ Object.fromFoldable
-      [ Tuple "x" $ defaultScaleConfig { stacked = Just true }
+      [ Tuple "x" $ defaultScaleConfig { stacked = Just StackedTrue }
       , Tuple "y" $ defaultScaleConfig
           { beginAtZero = Just true
           , title = Just $ defaultScaleTitleConfig
-              { display = Just true, text = Just "Amount ($)" }
+              { display = Just true, text = Just (TitleSingle "Amount ($)") }
           }
       ]
   }
 ```
 
-## Callbacks
+### Chart-level dataset defaults
 
-Use `simpleInput` when you don't need callbacks, or build a full `ComponentInput` with handlers:
+`ChartOptions` includes a `datasets` field — per-chart-type default values that apply to every dataset of that type (Chart.js's `options.datasets.<type>`). It shares a single source of truth with `Dataset` via the `DatasetCommonRow` row synonym, so every field on `Dataset` is also available on `DatasetDefaults`:
 
 ```purescript
-import Chartjs.Callbacks (simpleInput, defaultCallbacks, ComponentInput)
-import Effect.Uncurried (mkEffectFn3)
-
--- No callbacks:
-input = simpleInput myConfig
-
--- With onClick:
-input =
-  { config: myConfig
-  , callbacks: defaultCallbacks
-      { onClick = Just $ mkEffectFn3 \event elements chart -> do
-          -- handle click
-          pure unit
+options = defaultOptions
+  { datasets = Just $ defaultDatasetsDefaults
+      { line = Just $ defaultDatasetDefaults
+          { tension = Just 0.4
+          , showLine = Just true
+          }
+      , bar = Just $ defaultDatasetDefaults
+          { barPercentage = Just 0.8
+          , backgroundColor = single (css "#4CAF50")
+          }
       }
   }
 ```
+
+## Callbacks
+
+Callbacks (functions, gradients, patterns) can't round-trip through JSON, so they go through an **overlay** mechanism: PureScript builds a plain JS object via `buildOverlays`, and a JS helper patches the JSON config before handing it to Chart.js. Consumers use `createChartWithCallbacks` / `updateChartWithCallbacks`, which wire this together automatically.
+
+```purescript
+import Chartjs.Callbacks (defaultCallbacks, simpleInput, buildOverlays)
+import Chartjs.FFI (createChartWithCallbacks)
+import Effect.Uncurried (mkEffectFn3)
+import Data.Maybe (Maybe(..))
+
+myCallbacks = defaultCallbacks
+  { onClick = Just $ mkEffectFn3 \_event _elements _chart -> pure unit
+  }
+
+render canvas = do
+  let json = toChartJsConfig myConfig
+  let overlays = buildOverlays myCallbacks myConfig
+  inst <- createChartWithCallbacks canvas json overlays
+  pure unit
+```
+
+`simpleInput :: ChartConfig -> ComponentInput` is a convenience for building a `ComponentInput` record with no callbacks — useful if you're wrapping the library in a framework component that takes a `ComponentInput` as input.
 
 Available callbacks:
 
@@ -248,31 +235,18 @@ Available callbacks:
 | `tooltipCallbacks.title` | `EffectFn1 (Array TooltipItem) String` |
 | `tooltipCallbacks.footer` | `EffectFn1 (Array TooltipItem) String` |
 | `tickCallbacks` | `Object (EffectFn3 Foreign Int (Array Foreign) String)` — keyed by scale ID |
+| `animationOnProgress` / `animationOnComplete` | `EffectFn1 Foreign Unit` |
 
-## Error Handling
+## Framework integration
 
-The Halogen component emits `ChartError String` as output when Chart.js throws during create or update:
+This package does not ship a component for any specific framework. To use it with Halogen, React, or similar, write a thin component that:
 
-```purescript
-import Chartjs.Halogen as Chart
+1. Creates a `<canvas>` element on initialization.
+2. Calls `createChart` (or `createChartWithCallbacks`) with `toChartJsConfig yourConfig`.
+3. On input change, calls `updateChart` / `updateChartWithCallbacks` — do **not** destroy and recreate.
+4. On finalization, calls `destroyChart` to release Chart.js internal state.
 
--- Ignore errors:
-HH.slot_ _chart unit Chart.component myInput
-
--- Handle errors:
-HH.slot _chart unit Chart.component myInput handleOutput
-
-handleOutput :: Chart.Output -> _
-handleOutput (Chart.ChartError msg) = -- log or display the error
-```
-
-## Component Lifecycle
-
-The Halogen component manages the full Chart.js lifecycle:
-
-1. **Initialize** — creates a `<canvas>`, instantiates Chart.js via FFI
-2. **Receive** — on input change, calls `chart.update()` (no destroy/recreate)
-3. **Finalize** — calls `chart.destroy()` to prevent memory leaks
+`ComponentInput` exists as a convenience type for framework components whose input is a config plus callbacks plus an optional update mode (`"none"` suppresses animation on updates, which is usually what you want when state flows in from outside).
 
 ## Building
 
@@ -281,12 +255,15 @@ bunx spago build
 bunx spago test
 ```
 
-Build individual packages:
+### FFI integration tests
+
+The PureScript test suite verifies config generation, ADT serialization, and FFI wrapper type signatures. It does *not* exercise the JavaScript FFI implementations at runtime. A separate integration suite in `test/integration/` does: it spins up a JSDOM environment, installs a minimal Canvas 2D mock, and instantiates a real Chart.js chart to exercise each `*Impl` function end-to-end.
 
 ```
-bunx spago build --package chartjs
-bunx spago build --package chartjs-halogen
+bun run test:ffi
 ```
+
+This catches runtime FFI bugs that the PureScript compile-time checks can't see (method typos, wrong argument order, missing `return` statements, etc.). Run it whenever you touch `src/Chartjs/FFI.js` or add a new FFI wrapper.
 
 ## License
 
