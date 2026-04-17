@@ -1,4 +1,6 @@
--- | Gradient, pattern, and color utilities for Chart.js datasets.
+-- | Gradient, pattern, color, and image-point-style utilities for
+-- | Chart.js datasets — everything that can't go through the plain JSON
+-- | serialization path and needs the overlay merge.
 module Chartjs.Colors
   ( ColorStop
   , createLinearGradient
@@ -6,12 +8,14 @@ module Chartjs.Colors
   , createPattern
   , colorToForeign
   , indexableColorToForeign
-  , extractDatasetColorOverlays
+  , pointStyleToForeign
+  , indexablePointStyleToForeign
+  , extractDatasetOverlays
   ) where
 
 import Prelude
 
-import Chartjs.Types (CanvasGradient, CanvasPattern, Color(..), Dataset, Indexable(..))
+import Chartjs.Types (CanvasGradient, CanvasPattern, Color(..), Dataset, Indexable(..), PointStyle(..), pointStyleToString)
 import Data.Array as Array
 import Data.Maybe (Maybe(..))
 import Data.Tuple (Tuple(..))
@@ -76,8 +80,26 @@ indexableColorToForeign = case _ of
   Single c -> colorToForeign c
   PerItem cs -> unsafeToForeign (map colorToForeign cs)
 
+-- | Convert a PointStyle to a Foreign value for direct JS use. String
+-- | variants become strings, `PSFalse` becomes the JS boolean `false`, and
+-- | `PSImage` passes through the wrapped `HTMLImageElement` /
+-- | `HTMLCanvasElement` reference unchanged.
+pointStyleToForeign :: PointStyle -> Foreign
+pointStyleToForeign = case _ of
+  PSFalse -> unsafeToForeign false
+  PSImage f -> f
+  ps -> unsafeToForeign (pointStyleToString ps)
+
+-- | Convert an `Indexable PointStyle` to Foreign. Single-value and per-item
+-- | forms both round-trip via `pointStyleToForeign`, so a mixed array like
+-- | `[PSCircle, PSImage img, PSRect]` becomes `["circle", <live ref>, "rect"]`.
+indexablePointStyleToForeign :: Indexable PointStyle -> Foreign
+indexablePointStyleToForeign = case _ of
+  Single ps -> pointStyleToForeign ps
+  PerItem pss -> unsafeToForeign (map pointStyleToForeign pss)
+
 -- ============================================================================
--- Dataset Color Overlay Extraction
+-- Dataset Overlay Extraction (colors + image point styles)
 -- ============================================================================
 
 -- | Check if any color in an Indexable is non-CSS (gradient or pattern).
@@ -91,37 +113,58 @@ isCss :: Color -> Boolean
 isCss (CSSColor _) = true
 isCss _ = false
 
--- | Extract non-JSON color fields from a dataset as a Foreign object.
--- Only includes fields that contain gradient/pattern colors.
--- Returns Nothing if all color fields are pure CSS (handled by JSON).
-extractDatasetColorOverlay :: Dataset -> Maybe Foreign
-extractDatasetColorOverlay ds =
+-- | Check if any entry in an Indexable PointStyle is `PSImage`.
+hasImagePointStyle :: Indexable PointStyle -> Boolean
+hasImagePointStyle = case _ of
+  Single (PSImage _) -> true
+  Single _ -> false
+  PerItem pss -> Array.any isImage pss
+  where
+  isImage (PSImage _) = true
+  isImage _ = false
+
+-- | Extract non-JSON fields from a dataset as a Foreign object. Covers
+-- | gradient/pattern colors AND image point styles. Returns `Nothing` when
+-- | every one of these fields contains only JSON-compatible values.
+extractDatasetOverlay :: Dataset -> Maybe Foreign
+extractDatasetOverlay ds =
   let
-    pairs = Array.catMaybes
-      [ extractField "backgroundColor" ds.backgroundColor
-      , extractField "borderColor" ds.borderColor
-      , extractField "hoverBackgroundColor" ds.hoverBackgroundColor
-      , extractField "hoverBorderColor" ds.hoverBorderColor
-      , extractField "pointBackgroundColor" ds.pointBackgroundColor
-      , extractField "pointBorderColor" ds.pointBorderColor
-      , extractField "pointHoverBackgroundColor" ds.pointHoverBackgroundColor
-      , extractField "pointHoverBorderColor" ds.pointHoverBorderColor
+    colorPairs = Array.catMaybes
+      [ extractColorField "backgroundColor" ds.backgroundColor
+      , extractColorField "borderColor" ds.borderColor
+      , extractColorField "hoverBackgroundColor" ds.hoverBackgroundColor
+      , extractColorField "hoverBorderColor" ds.hoverBorderColor
+      , extractColorField "pointBackgroundColor" ds.pointBackgroundColor
+      , extractColorField "pointBorderColor" ds.pointBorderColor
+      , extractColorField "pointHoverBackgroundColor" ds.pointHoverBackgroundColor
+      , extractColorField "pointHoverBorderColor" ds.pointHoverBorderColor
       ]
+    psPairs = Array.catMaybes
+      [ extractPointStyleField "pointStyle" ds.pointStyle
+      ]
+    pairs = colorPairs <> psPairs
   in
     if Array.null pairs then Nothing
     else Just (unsafeToForeign (Object.fromFoldable pairs))
   where
-  extractField :: String -> Maybe (Indexable Color) -> Maybe (Tuple String Foreign)
-  extractField _ Nothing = Nothing
-  extractField key (Just ic)
+  extractColorField :: String -> Maybe (Indexable Color) -> Maybe (Tuple String Foreign)
+  extractColorField _ Nothing = Nothing
+  extractColorField key (Just ic)
     | hasNonCssColor ic = Just (Tuple key (indexableColorToForeign ic))
     | otherwise = Nothing
 
--- | Extract color overlays for all datasets. Returns Nothing if no dataset
--- has non-CSS colors (everything handled by JSON).
-extractDatasetColorOverlays :: Array Dataset -> Maybe (Array Foreign)
-extractDatasetColorOverlays datasets =
-  let overlays = map extractDatasetColorOverlay datasets
+  extractPointStyleField :: String -> Maybe (Indexable PointStyle) -> Maybe (Tuple String Foreign)
+  extractPointStyleField _ Nothing = Nothing
+  extractPointStyleField key (Just ips)
+    | hasImagePointStyle ips = Just (Tuple key (indexablePointStyleToForeign ips))
+    | otherwise = Nothing
+
+-- | Extract dataset overlays (colors + image point styles) for every
+-- | dataset in the config. Returns `Nothing` if no dataset has any non-JSON
+-- | values, signalling the overlay merge can be skipped entirely.
+extractDatasetOverlays :: Array Dataset -> Maybe (Array Foreign)
+extractDatasetOverlays datasets =
+  let overlays = map extractDatasetOverlay datasets
   in
     if Array.all isNothing overlays then Nothing
     else Just (map toOverlayOrEmpty overlays)

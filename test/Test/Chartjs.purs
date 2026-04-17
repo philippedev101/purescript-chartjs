@@ -1,20 +1,24 @@
 module Test.Chartjs where
 
-import Prelude (Unit, bind, discard, map, negate, pure, show, unit, ($), (==), (>>=))
+import Prelude (Unit, bind, discard, map, negate, pure, show, unit, ($), (/=), (==), (>>=))
 
-import Chartjs.Callbacks (defaultCallbacks, defaultTooltipCallbacks, defaultScaleLifecycleCallbacks, hasCallbacks, hasOverlays, simpleInput, callbacksToForeign)
-import Chartjs.Colors (extractDatasetColorOverlays)
+import Chartjs (createChartAuto, updateChartAuto)
+import Chartjs.Callbacks (Callbacks, defaultCallbacks, defaultTooltipCallbacks, defaultScaleLifecycleCallbacks, hasCallbacks, hasOverlays, simpleInput, callbacksToForeign)
+import Chartjs.Colors (extractDatasetOverlays, pointStyleToForeign, indexablePointStyleToForeign)
 import Chartjs.Config (toChartJsConfig)
 import Chartjs.FFI (ChartInstance, clearChart, getDatasetMeta, getElementsAtEventForMode, interactionOptionsToForeign, renderChart, resetChart, resizeChart)
-import Chartjs.Types (AnimationPropertySetting(..), AnimationSetting(..), AnimationType(..), AnimationValue(..), ArcBorderRadius(..), Axis(..), BarBorderRadius(..), BarBorderWidth(..), BarThickness(..), BorderSkipped(..), ChartType(..), Clip(..), Cutout(..), DataPoint(..), Easing(..), Fill(..), InteractionItem, InteractionMode(..), InteractionOptions, IsoWeekday(..), Label(..), Position(..), SpanGaps(..), Stacked(..), Stepped(..), TitleText(..), chartTypeToString, css, defaultAnimationConfig, defaultAnimationPropertyConfig, defaultConfig, defaultDataset, defaultDatasetDefaults, defaultDatasetsDefaults, defaultFont, defaultGridConfig, defaultInteractionConfig, defaultInteractionOptions, defaultLegendConfig, defaultOptions, defaultParsingConfig, defaultPluginsConfig, defaultPointLabelsConfig, defaultScaleConfig, defaultScaleTitleConfig, defaultTicksConfig, defaultTimeConfig, defaultTitleConfig, defaultTransitionConfig, fromBubble, fromFloatingBar, fromNumbers, fromXY, fromXYString, perItem, single)
+import Chartjs.Types (AnimationPropertySetting(..), AnimationSetting(..), AnimationType(..), AnimationValue(..), ArcBorderRadius(..), Axis(..), BarBorderRadius(..), BarBorderWidth(..), BarThickness(..), BorderSkipped(..), CanvasGradient, ChartConfig, ChartType(..), Clip(..), Color(..), Cutout(..), DataPoint(..), Easing(..), Fill(..), FontWeight(..), Indexable(..), InteractionItem, InteractionMode(..), InteractionOptions, IsoWeekday(..), Label(..), LineHeight(..), PointStyle(..), Position(..), ScaleMinMax(..), ScaleType(..), SpanGaps(..), Stacked(..), Stepped(..), TitleText(..), chartTypeToString, css, defaultAnimationConfig, defaultAnimationPropertyConfig, defaultArcElementConfig, defaultBarElementConfig, defaultColorsPluginOptions, defaultConfig, defaultDataset, defaultDatasetDefaults, defaultDatasetsDefaults, defaultElementsConfig, defaultFont, defaultGridConfig, defaultInteractionConfig, defaultInteractionOptions, defaultLegendConfig, defaultLegendLabelsConfig, defaultOptions, defaultParsingConfig, defaultPluginsConfig, defaultPointElementConfig, defaultPointLabelsConfig, defaultScaleConfig, defaultScaleTitleConfig, defaultTicksConfig, defaultTimeConfig, defaultTitleConfig, defaultTransitionConfig, fromBubble, fromFloatingBar, fromNumbers, fromXY, fromXYString, perItem, pointStyleToString, psImage, single)
 import Data.Argonaut.Core (Json)
 import Data.Argonaut.Core as Json
 import Data.Array as Array
 import Data.Maybe (Maybe(..), isJust, isNothing)
+import Partial.Unsafe (unsafePartial)
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
 import Foreign (Foreign, unsafeToForeign)
 import Web.Event.Event (Event)
+import Web.HTML.HTMLElement (HTMLElement)
+import Web.HTML.HTMLImageElement (HTMLImageElement)
 import Unsafe.Coerce (unsafeCoerce)
 import Foreign.Object as Object
 import Test.Assert (assertEqual, assertTrue', assertFalse)
@@ -63,6 +67,11 @@ runTests = do
   testChartOptionsStructuralCoexistence
   testFFISecondaryMethods
   testInteractionOptionsMarshaling
+  testMiscMissingFields
+  testPointStyleImage
+  testDatasetAnimationOverrides
+  testScaleMinMax
+  testAutoChartHelpers
 
 testChartTypeToString :: Effect Unit
 testChartTypeToString = do
@@ -558,18 +567,18 @@ testColorOverlayExtraction = do
         { backgroundColor = single (css "#fff")
         , borderColor = perItem [css "red", css "blue"]
         }
-  assertTrue' "all CSS should yield no overlay" (isNothing (extractDatasetColorOverlays [ds1]))
+  assertTrue' "all CSS should yield no overlay" (isNothing (extractDatasetOverlays [ds1]))
 
   -- Empty dataset → Nothing
-  assertTrue' "empty datasets should yield no overlay" (isNothing (extractDatasetColorOverlays []))
+  assertTrue' "empty datasets should yield no overlay" (isNothing (extractDatasetOverlays []))
 
   -- No color fields → Nothing
-  assertTrue' "no color fields should yield no overlay" (isNothing (extractDatasetColorOverlays [defaultDataset]))
+  assertTrue' "no color fields should yield no overlay" (isNothing (extractDatasetOverlays [defaultDataset]))
 
   -- Multiple all-CSS datasets → Nothing
   let ds2 = defaultDataset { backgroundColor = single (css "green") }
   let ds3 = defaultDataset { borderColor = perItem [css "a", css "b"] }
-  assertTrue' "multiple all-CSS datasets should yield no overlay" (isNothing (extractDatasetColorOverlays [ds2, ds3]))
+  assertTrue' "multiple all-CSS datasets should yield no overlay" (isNothing (extractDatasetOverlays [ds2, ds3]))
 
 testUpdateMode :: Effect Unit
 testUpdateMode = do
@@ -920,11 +929,14 @@ testAnimationTiers = do
       -- disabled entry
       assertEqual { actual: Object.lookup "x" animsObj >>= Json.toBoolean, expected: Just false }
 
-  -- Tier 3: TransitionsConfig (per-mode overrides)
+  -- Tier 3: TransitionsConfig (per-mode overrides). TransitionConfig.animation
+  -- is `Maybe AnimationSetting` (widened in #18 follow-up) so each mode can
+  -- be either `AnimationEnabled cfg` (object form) or `AnimationDisabled`
+  -- (the JS `false` form) — the canonical "disable hover animation" idiom.
   let activeTransition = defaultTransitionConfig
-        { animation = Just (defaultAnimationConfig { duration = Just 400.0 }) }
+        { animation = Just (AnimationEnabled (defaultAnimationConfig { duration = Just 400.0 })) }
   let resizeTransition = defaultTransitionConfig
-        { animation = Just (defaultAnimationConfig { duration = Just 0.0 }) }
+        { animation = Just (AnimationEnabled (defaultAnimationConfig { duration = Just 0.0 })) }
   let showTransition = defaultTransitionConfig
         { animations = Just (Object.fromFoldable
             [ Tuple "colors" (AnimationPropertyEnabled (defaultAnimationPropertyConfig { from = Just (AVColor "transparent") }))
@@ -1813,8 +1825,10 @@ testChartOptionsStructuralSharedEncoder = do
         , offset = single 12.0
         , spacing = Just 8.0
         , weight = Just 2.0
+        , angle = Just 36.0
         , radius = single 5.0
         , hitRadius = single 10.0
+        , animation = Just (AnimationEnabled (defaultAnimationConfig { duration = Just 333.0 }))
         , xAxisID = Just "xAxis0"
         , yAxisID = Just "yAxis0"
         }
@@ -1867,8 +1881,13 @@ testChartOptionsStructuralSharedEncoder = do
       assertEqual { actual: Object.lookup "offset" l >>= Json.toNumber, expected: Just 12.0 }
       assertEqual { actual: Object.lookup "spacing" l >>= Json.toNumber, expected: Just 8.0 }
       assertEqual { actual: Object.lookup "weight" l >>= Json.toNumber, expected: Just 2.0 }
+      assertEqual { actual: Object.lookup "angle" l >>= Json.toNumber, expected: Just 36.0 }
       assertEqual { actual: Object.lookup "radius" l >>= Json.toNumber, expected: Just 5.0 }
       assertEqual { actual: Object.lookup "hitRadius" l >>= Json.toNumber, expected: Just 10.0 }
+      -- animation field (roadmap #18) flows through the shared encoder too
+      case Object.lookup "animation" l >>= Json.toObject of
+        Nothing -> assertTrue' "rich animation object" false
+        Just a -> assertEqual { actual: Object.lookup "duration" a >>= Json.toNumber, expected: Just 333.0 }
       assertEqual { actual: Object.lookup "xAxisID" l >>= Json.toString, expected: Just "xAxis0" }
       assertEqual { actual: Object.lookup "yAxisID" l >>= Json.toString, expected: Just "yAxis0" }
 
@@ -1924,6 +1943,660 @@ testDefaultParsingConfig = do
   -- defaultDataset.parsing is Nothing
   assertEqual { actual: defaultDataset.parsing, expected: Nothing }
 
+-- | Covers roadmap item #17 — `PSImage Foreign` constructor on `PointStyle`
+-- | for image-based point markers. Verifies:
+-- |
+-- |   (a) JSON path: a `PSImage` dataset `pointStyle` serializes as `null`
+-- |       in the config (no schema change — image references come back
+-- |       through the overlay merge).
+-- |   (b) Overlay path: `extractDatasetOverlays` picks up a dataset with a
+-- |       `PSImage` and includes `pointStyle` in its overlay object. The
+-- |       overlay value is the live reference in single form, or an array
+-- |       with the live reference in per-item form.
+-- |   (c) `PointStyle` instances: `eq`, `show`, and `pointStyleToString`
+-- |       all handle `PSImage` without crashing.
+-- |   (d) Interop with existing color overlays: a dataset with both a
+-- |       gradient color AND a PSImage emits BOTH keys in one overlay.
+-- |   (e) The `psImage` typed helper has the expected signature.
+testPointStyleImage :: Effect Unit
+testPointStyleImage = do
+  -- Build a fake image reference — we can't construct a real
+  -- HTMLImageElement without a DOM, but any Foreign value is enough for
+  -- the JSON-path assertions. The integration test suite exercises the
+  -- round-trip with a real JSDOM Image.
+  let fakeImg = unsafeToForeign { tag: "fake-image-ref" }
+
+  -- (c) Instances don't crash on PSImage.
+  assertFalse (PSImage fakeImg == PSImage fakeImg)        -- conservative Foreign eq
+  assertTrue' "PSImage shown without crash" (show (PSImage fakeImg) == "(PSImage ...)")
+  assertTrue' "pointStyleToString PSImage is empty" (pointStyleToString (PSImage fakeImg) == "")
+  -- String variants still work as before.
+  assertTrue' "PSCircle eq itself" (PSCircle == PSCircle)
+  assertTrue' "PSFalse eq itself" (PSFalse == PSFalse)
+  assertTrue' "PSCircle /= PSStar" (PSCircle /= PSStar)
+  assertEqual { actual: pointStyleToString PSCircle, expected: "circle" }
+  assertEqual { actual: pointStyleToString PSFalse, expected: "false" }
+
+  -- (a) JSON path: single PSImage → pointStyle: null
+  let ds1 = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0]
+        , pointStyle = single (PSImage fakeImg)
+        }
+  case getFirstDatasetField "pointStyle" (toChartJsConfig (defaultConfig { datasets = [ds1] })) of
+    Nothing -> assertTrue' "pointStyle key present" false
+    Just v -> assertTrue' "single PSImage serializes as null" (Json.isNull v)
+
+  -- (a) JSON path: per-item mixed array → ["circle", null, "star"]
+  let ds2 = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0, 3.0]
+        , pointStyle = perItem [PSCircle, PSImage fakeImg, PSStar]
+        }
+  case getFirstDatasetField "pointStyle" (toChartJsConfig (defaultConfig { datasets = [ds2] })) >>= Json.toArray of
+    Nothing -> assertTrue' "pointStyle mixed array" false
+    Just arr -> do
+      assertEqual { actual: map Json.toString arr, expected: [Just "circle", Nothing, Just "star"] }
+      case arr of
+        [_, nullSlot, _] -> assertTrue' "middle slot is null" (Json.isNull nullSlot)
+        _ -> assertTrue' "array length 3" false
+
+  -- (a) JSON path: unchanged behavior for string/false variants
+  let ds3 = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , pointStyle = single PSCircle
+        }
+  case getFirstDatasetField "pointStyle" (toChartJsConfig (defaultConfig { datasets = [ds3] })) of
+    Nothing -> assertTrue' "string pointStyle present" false
+    Just v -> assertEqual { actual: Json.toString v, expected: Just "circle" }
+
+  let ds4 = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , pointStyle = single PSFalse
+        }
+  case getFirstDatasetField "pointStyle" (toChartJsConfig (defaultConfig { datasets = [ds4] })) of
+    Nothing -> assertTrue' "false pointStyle present" false
+    Just v -> assertEqual { actual: Json.toBoolean v, expected: Just false }
+
+  -- (b) Overlay path: all-string datasets produce no overlay.
+  assertTrue' "all-string pointStyle yields no overlay"
+    (isNothing (extractDatasetOverlays [ds3, ds4]))
+
+  -- (b) Overlay path: single PSImage produces an overlay with pointStyle.
+  case extractDatasetOverlays [ds1] of
+    Nothing -> assertTrue' "PSImage dataset yields overlay" false
+    Just overlays -> do
+      assertEqual { actual: Array.length overlays, expected: 1 }
+      let overlayObj = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      assertTrue' "overlay has pointStyle key" (isJust (Object.lookup "pointStyle" overlayObj))
+      -- No other keys leak in (ds1 has no non-CSS colors)
+      assertEqual { actual: Object.size overlayObj, expected: 1 }
+
+  -- (b) Overlay path: per-item mixed array produces an overlay whose
+  -- pointStyle value is itself a 3-element array.
+  case extractDatasetOverlays [ds2] of
+    Nothing -> assertTrue' "mixed PSImage yields overlay" false
+    Just overlays -> do
+      let overlayObj = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      case Object.lookup "pointStyle" overlayObj of
+        Nothing -> assertTrue' "pointStyle key in overlay" false
+        Just fgn -> do
+          let arr = unsafeCoerce fgn :: Array Foreign
+          assertEqual { actual: Array.length arr, expected: 3 }
+          -- index 0 is the string "circle" (passed through unsafeToForeign)
+          assertEqual
+            { actual: (unsafeCoerce (unsafePartial (Array.unsafeIndex arr 0)) :: String)
+            , expected: "circle"
+            }
+          -- index 2 is the string "star"
+          assertEqual
+            { actual: (unsafeCoerce (unsafePartial (Array.unsafeIndex arr 2)) :: String)
+            , expected: "star"
+            }
+
+  -- (d) Interop: dataset with BOTH gradient color AND PSImage emits both
+  -- overlay keys. Fake a gradient via unsafeCoerce since constructing a
+  -- real CanvasGradient requires a DOM context.
+  let fakeGradient = unsafeCoerce { fake: "gradient" } :: CanvasGradient
+  let ds5 = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , backgroundColor = single (GradientColor fakeGradient)
+        , pointStyle = single (PSImage fakeImg)
+        }
+  case extractDatasetOverlays [ds5] of
+    Nothing -> assertTrue' "combined overlay" false
+    Just overlays -> do
+      let overlayObj = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      assertTrue' "has backgroundColor" (isJust (Object.lookup "backgroundColor" overlayObj))
+      assertTrue' "has pointStyle" (isJust (Object.lookup "pointStyle" overlayObj))
+      assertEqual { actual: Object.size overlayObj, expected: 2 }
+
+  -- (b) pointStyleToForeign exhaustively exercises every branch.
+  let fCircle = pointStyleToForeign PSCircle
+  assertEqual { actual: (unsafeCoerce fCircle :: String), expected: "circle" }
+  let fFalse = pointStyleToForeign PSFalse
+  assertEqual { actual: (unsafeCoerce fFalse :: Boolean), expected: false }
+  -- PSImage passes through unchanged
+  let fImg = pointStyleToForeign (PSImage fakeImg)
+  -- Can't directly compare Foreign references, but we can coerce back to
+  -- the original shape and check the tag.
+  let imgObj = unsafeCoerce fImg :: { tag :: String }
+  assertEqual { actual: imgObj.tag, expected: "fake-image-ref" }
+
+  -- indexablePointStyleToForeign Single form
+  let iSingle = indexablePointStyleToForeign (Single PSCircle)
+  assertEqual { actual: (unsafeCoerce iSingle :: String), expected: "circle" }
+  -- PerItem form produces an array
+  let iPer = indexablePointStyleToForeign (PerItem [PSCircle, PSRect])
+  let iArr = unsafeCoerce iPer :: Array Foreign
+  assertEqual { actual: Array.length iArr, expected: 2 }
+
+  -- (e) `psImage` typed helper: forces the compiler to verify the
+  -- signature. No runtime call since we have no real HTMLImageElement.
+  let _psImageSig = psImage :: HTMLImageElement -> PointStyle
+
+  -- (f) Multi-dataset alignment: `extractDatasetOverlays` walks an
+  -- `Array Dataset` and must return per-index overlays with the same
+  -- cardinality as the input, using empty objects for datasets that
+  -- have no non-JSON values. This exercises the `toOverlayOrEmpty`
+  -- helper's alignment behavior that no existing test pinned.
+  let dsA = defaultDataset
+        { label = "has-image"
+        , "data" = fromNumbers [1.0]
+        , pointStyle = single (PSImage fakeImg)
+        }
+  let dsB = defaultDataset
+        { label = "all-css"
+        , "data" = fromNumbers [2.0]
+        , backgroundColor = single (css "#abcdef")
+        , pointStyle = single PSCircle
+        }
+  let dsC = defaultDataset
+        { label = "also-image"
+        , "data" = fromNumbers [3.0]
+        , pointStyle = perItem [PSCircle, PSImage fakeImg]
+        }
+  case extractDatasetOverlays [dsA, dsB, dsC] of
+    Nothing -> assertTrue' "multi-dataset overlay" false
+    Just overlays -> do
+      -- Cardinality matches the input array.
+      assertEqual { actual: Array.length overlays, expected: 3 }
+      -- Index 0 has a pointStyle overlay entry.
+      let o0 = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      assertTrue' "ds[0] has pointStyle" (isJust (Object.lookup "pointStyle" o0))
+      assertEqual { actual: Object.size o0, expected: 1 }
+      -- Index 1 is an empty object (the `toOverlayOrEmpty Nothing` case).
+      let o1 = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 1)) :: Object.Object Foreign
+      assertEqual { actual: Object.size o1, expected: 0 }
+      -- Index 2 has a pointStyle overlay entry (per-item form).
+      let o2 = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 2)) :: Object.Object Foreign
+      assertTrue' "ds[2] has pointStyle" (isJust (Object.lookup "pointStyle" o2))
+      assertEqual { actual: Object.size o2, expected: 1 }
+
+  -- (g) Options-level PSImage silent-failure pin. The doc comment on
+  -- `PointStyle` says setting `PSImage` on options-level fields
+  -- (`LegendLabelsConfig.pointStyle`, `PointElementConfig.pointStyle`,
+  -- `BarElementConfig.pointStyle`) silently produces `null` in the JSON
+  -- with no overlay replacement. This is a *known unsupported scope*,
+  -- but pinning the behavior in a test makes sure a future refactor
+  -- can't quietly start emitting something else (e.g. `""` from the
+  -- catchall branch in `pointStyleToJson`) without breaking this test.
+  --
+  -- LegendLabelsConfig.pointStyle
+  let cfgLegend = defaultConfig
+        { options = defaultOptions
+            { plugins = Just (defaultPluginsConfig
+                { legend = Just (defaultLegendConfig
+                    { labels = Just (defaultLegendLabelsConfig
+                        { pointStyle = Just (PSImage fakeImg) })
+                    })
+                })
+            }
+        }
+  case Json.toObject (toChartJsConfig cfgLegend) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "plugins" >>= Json.toObject
+       >>= Object.lookup "legend" >>= Json.toObject
+       >>= Object.lookup "labels" >>= Json.toObject
+       >>= Object.lookup "pointStyle" of
+    Nothing -> assertTrue' "legend.labels.pointStyle key present" false
+    Just v -> assertTrue' "legend.labels.pointStyle PSImage serializes as null" (Json.isNull v)
+
+  -- PointElementConfig.pointStyle
+  let cfgPoint = defaultConfig
+        { options = defaultOptions
+            { elements = Just (defaultElementsConfig
+                { point = Just (defaultPointElementConfig
+                    { pointStyle = Just (PSImage fakeImg) })
+                })
+            }
+        }
+  case Json.toObject (toChartJsConfig cfgPoint) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "point" >>= Json.toObject
+       >>= Object.lookup "pointStyle" of
+    Nothing -> assertTrue' "elements.point.pointStyle key present" false
+    Just v -> assertTrue' "elements.point.pointStyle PSImage serializes as null" (Json.isNull v)
+
+  -- BarElementConfig.pointStyle (rare but supported by the type)
+  let cfgBar = defaultConfig
+        { options = defaultOptions
+            { elements = Just (defaultElementsConfig
+                { bar = Just (defaultBarElementConfig
+                    { pointStyle = Just (PSImage fakeImg) })
+                })
+            }
+        }
+  case Json.toObject (toChartJsConfig cfgBar) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "bar" >>= Json.toObject
+       >>= Object.lookup "pointStyle" of
+    Nothing -> assertTrue' "elements.bar.pointStyle key present" false
+    Just v -> assertTrue' "elements.bar.pointStyle PSImage serializes as null" (Json.isNull v)
+
+  pure unit
+
+-- | Covers roadmap item #18 — per-dataset animation overrides. Adds
+-- | `animation`, `animations`, `transitions` fields to `DatasetCommonRow`
+-- | so they flow through both `Dataset` instances and per-chart-type
+-- | defaults via `DatasetsDefaults`. All three reuse the existing
+-- | encoders that previously only ran for chart-level `ChartOptions`.
+-- |
+-- | Scope: dataset-level animation callbacks (`onProgress` /
+-- | `onComplete`) are NOT supported — use the chart-level overlay path
+-- | in `Chartjs.Callbacks` instead. This test only exercises the JSON
+-- | path; there is no overlay involvement.
+testDatasetAnimationOverrides :: Effect Unit
+testDatasetAnimationOverrides = do
+  -- (1) animation = AnimationDisabled → "animation": false
+  let dsDisabled = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0]
+        , animation = Just AnimationDisabled
+        }
+  case getFirstDatasetField "animation" (toChartJsConfig (defaultConfig { datasets = [dsDisabled] })) of
+    Nothing -> assertTrue' "disabled animation key present" false
+    Just v -> assertEqual { actual: Json.toBoolean v, expected: Just false }
+
+  -- (2) animation = AnimationEnabled { duration, easing, delay } → object form
+  let dsEnabled = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0]
+        , animation = Just (AnimationEnabled (defaultAnimationConfig
+            { duration = Just 750.0
+            , easing = Just EaseLinear
+            , delay = Just 100.0
+            }))
+        }
+  case getFirstDatasetField "animation" (toChartJsConfig (defaultConfig { datasets = [dsEnabled] })) >>= Json.toObject of
+    Nothing -> assertTrue' "enabled animation object" false
+    Just a -> do
+      assertEqual { actual: Object.lookup "duration" a >>= Json.toNumber, expected: Just 750.0 }
+      assertEqual { actual: Object.lookup "easing" a >>= Json.toString, expected: Just "linear" }
+      assertEqual { actual: Object.lookup "delay" a >>= Json.toNumber, expected: Just 100.0 }
+
+  -- (2.5) animation = AnimationEnabled defaultAnimationConfig → empty
+  -- object {}. This is the "use all defaults" boundary case — distinct
+  -- from `Nothing` (key absent) and `AnimationDisabled` (the JS `false`
+  -- form). All three states need to round-trip distinctly so consumers
+  -- can express each one explicitly.
+  let dsEnabledDefaults = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , animation = Just (AnimationEnabled defaultAnimationConfig)
+        }
+  case getFirstDatasetField "animation" (toChartJsConfig (defaultConfig { datasets = [dsEnabledDefaults] })) of
+    Nothing -> assertTrue' "enabled-defaults animation key present" false
+    Just v -> case Json.toObject v of
+      Nothing -> assertTrue' "enabled-defaults animation is object (not false, not absent)" false
+      Just o -> assertEqual { actual: Object.size o, expected: 0 }
+
+  -- (3) animations: per-property settings (tier 2)
+  let tensionProp = AnimationPropertyEnabled (defaultAnimationPropertyConfig
+        { duration = Just 1000.0
+        , easing = Just EaseInOutCubic
+        , from = Just (AVNumber 0.0)
+        , to = Just (AVNumber 1.0)
+        })
+  let colorsProp = AnimationPropertyEnabled (defaultAnimationPropertyConfig
+        { "type" = Just ATColor
+        , duration = Just 500.0
+        })
+  let animationsMap = Object.fromFoldable
+        [ Tuple "tension" tensionProp
+        , Tuple "colors" colorsProp
+        , Tuple "x" AnimationPropertyDisabled
+        ]
+  let dsAnims = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0]
+        , animations = Just animationsMap
+        }
+  case getFirstDatasetField "animations" (toChartJsConfig (defaultConfig { datasets = [dsAnims] })) >>= Json.toObject of
+    Nothing -> assertTrue' "animations object" false
+    Just a -> do
+      -- three keys present
+      assertEqual { actual: Object.size a, expected: 3 }
+      assertTrue' "tension present" (isJust (Object.lookup "tension" a))
+      assertTrue' "colors present" (isJust (Object.lookup "colors" a))
+      -- x is AnimationPropertyDisabled → false, not an object
+      case Object.lookup "x" a of
+        Nothing -> assertTrue' "x key present" false
+        Just v -> assertEqual { actual: Json.toBoolean v, expected: Just false }
+      -- tension entry has duration/easing/from/to
+      case Object.lookup "tension" a >>= Json.toObject of
+        Nothing -> assertTrue' "tension is object" false
+        Just t -> do
+          assertEqual { actual: Object.lookup "duration" t >>= Json.toNumber, expected: Just 1000.0 }
+          assertEqual { actual: Object.lookup "easing" t >>= Json.toString, expected: Just "easeInOutCubic" }
+          assertEqual { actual: Object.lookup "from" t >>= Json.toNumber, expected: Just 0.0 }
+          assertEqual { actual: Object.lookup "to" t >>= Json.toNumber, expected: Just 1.0 }
+
+  -- (4) transitions: per-mode overrides (tier 3). `TransitionConfig.animation`
+  -- accepts `AnimationSetting`, so each mode can use `AnimationEnabled cfg`
+  -- (object form) or `AnimationDisabled` (the JS `false` form). The
+  -- "instant transition" idiom uses AnimationDisabled below.
+  let activeTrans = defaultTransitionConfig
+        { animation = Just (AnimationEnabled (defaultAnimationConfig { duration = Just 400.0 })) }
+  let hideTrans = defaultTransitionConfig
+        { animation = Just AnimationDisabled }
+  let transitionsMap = Object.fromFoldable
+        [ Tuple "active" activeTrans
+        , Tuple "hide" hideTrans
+        ]
+  let dsTrans = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0]
+        , transitions = Just transitionsMap
+        }
+  case getFirstDatasetField "transitions" (toChartJsConfig (defaultConfig { datasets = [dsTrans] })) >>= Json.toObject of
+    Nothing -> assertTrue' "transitions object" false
+    Just t -> do
+      assertEqual { actual: Object.size t, expected: 2 }
+      assertTrue' "active mode present" (isJust (Object.lookup "active" t))
+      assertTrue' "hide mode present" (isJust (Object.lookup "hide" t))
+      -- active mode: animation is AnimationEnabled → object with duration
+      case Object.lookup "active" t >>= Json.toObject >>= Object.lookup "animation" >>= Json.toObject of
+        Nothing -> assertTrue' "active.animation object" false
+        Just aConfig ->
+          assertEqual { actual: Object.lookup "duration" aConfig >>= Json.toNumber, expected: Just 400.0 }
+      -- hide mode: animation is AnimationDisabled → JS boolean false
+      -- (not an object). This is the new behavior unlocked by widening
+      -- TransitionConfig.animation to AnimationSetting.
+      case Object.lookup "hide" t >>= Json.toObject >>= Object.lookup "animation" of
+        Nothing -> assertTrue' "hide.animation present" false
+        Just v -> assertEqual { actual: Json.toBoolean v, expected: Just false }
+
+  -- (5) All three fields on the same dataset simultaneously.
+  let dsAll = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , animation = Just (AnimationEnabled (defaultAnimationConfig { duration = Just 200.0 }))
+        , animations = Just (Object.fromFoldable [Tuple "y" AnimationPropertyDisabled])
+        , transitions = Just (Object.fromFoldable [Tuple "resize" defaultTransitionConfig])
+        }
+  case getFirstDataset (toChartJsConfig (defaultConfig { datasets = [dsAll] })) of
+    Nothing -> assertTrue' "all-three dataset" false
+    Just d -> do
+      assertTrue' "animation present" (isJust (Object.lookup "animation" d))
+      assertTrue' "animations present" (isJust (Object.lookup "animations" d))
+      assertTrue' "transitions present" (isJust (Object.lookup "transitions" d))
+
+  -- (6) Per-chart-type defaults via DatasetsDefaults.line (shared encoder
+  -- flow) — pins the row-polymorphism invariant for the new fields.
+  let cfgDefaults = defaultConfig
+        { options = defaultOptions
+            { datasets = Just (defaultDatasetsDefaults
+                { line = Just (defaultDatasetDefaults
+                    { animation = Just (AnimationEnabled (defaultAnimationConfig
+                        { duration = Just 1500.0 }))
+                    , animations = Just (Object.fromFoldable [Tuple "y" AnimationPropertyDisabled])
+                    , transitions = Just (Object.fromFoldable
+                        [ Tuple "show" (defaultTransitionConfig
+                            { animation = Just (AnimationEnabled (defaultAnimationConfig { duration = Just 600.0 })) })
+                        ])
+                    })
+                })
+            }
+        }
+  case Json.toObject (toChartJsConfig cfgDefaults) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "datasets" >>= Json.toObject
+       >>= Object.lookup "line" >>= Json.toObject of
+    Nothing -> assertTrue' "line defaults present" false
+    Just l -> do
+      -- animation field lands via the shared encoder
+      case Object.lookup "animation" l >>= Json.toObject of
+        Nothing -> assertTrue' "line.animation object" false
+        Just a ->
+          assertEqual { actual: Object.lookup "duration" a >>= Json.toNumber, expected: Just 1500.0 }
+      -- animations field lands
+      assertTrue' "line.animations present" (isJust (Object.lookup "animations" l))
+      -- transitions field lands
+      case Object.lookup "transitions" l >>= Json.toObject >>= Object.lookup "show"
+           >>= Json.toObject >>= Object.lookup "animation" >>= Json.toObject of
+        Nothing -> assertTrue' "line.transitions.show.animation object" false
+        Just a ->
+          assertEqual { actual: Object.lookup "duration" a >>= Json.toNumber, expected: Just 600.0 }
+
+  -- (7) Coexistence with chart-level animation: both land in their
+  -- respective paths without interfering.
+  let cfgCoexist = defaultConfig
+        { datasets =
+            [ defaultDataset
+                { label = "coexist"
+                , "data" = fromNumbers [1.0]
+                , animation = Just (AnimationEnabled (defaultAnimationConfig { duration = Just 111.0 }))
+                }
+            ]
+        , options = defaultOptions
+            { animation = Just (AnimationEnabled (defaultAnimationConfig { duration = Just 999.0 }))
+            }
+        }
+  let json = toChartJsConfig cfgCoexist
+  -- chart-level animation at options.animation
+  case Json.toObject json >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "animation" >>= Json.toObject of
+    Nothing -> assertTrue' "chart-level animation present" false
+    Just a ->
+      assertEqual { actual: Object.lookup "duration" a >>= Json.toNumber, expected: Just 999.0 }
+  -- dataset-level animation at data.datasets[0].animation
+  case getFirstDatasetField "animation" json >>= Json.toObject of
+    Nothing -> assertTrue' "dataset-level animation present" false
+    Just a ->
+      assertEqual { actual: Object.lookup "duration" a >>= Json.toNumber, expected: Just 111.0 }
+
+  -- (8) Defaults are Nothing for all three new fields
+  assertTrue' "defaultDataset.animation is Nothing" (isNothing defaultDataset.animation)
+  assertTrue' "defaultDataset.animations is Nothing" (isNothing defaultDataset.animations)
+  assertTrue' "defaultDataset.transitions is Nothing" (isNothing defaultDataset.transitions)
+  assertTrue' "defaultDatasetDefaults.animation is Nothing" (isNothing defaultDatasetDefaults.animation)
+  assertTrue' "defaultDatasetDefaults.animations is Nothing" (isNothing defaultDatasetDefaults.animations)
+  assertTrue' "defaultDatasetDefaults.transitions is Nothing" (isNothing defaultDatasetDefaults.transitions)
+
+-- | Covers roadmap item #19 — `ScaleConfig.min` / `max` / `suggestedMin` /
+-- | `suggestedMax` widened from `Maybe Number` to `Maybe ScaleMinMax`
+-- | (a 2-constructor ADT: `SMNumber Number | SMString String`). String
+-- | values are required for category scales (matching a label) and time
+-- | scales (an ISO date or any string the time adapter parses). Chart.js's
+-- | `CoreScaleOptions` types these as `unknown`; `CategoryScaleOptions`
+-- | and `TimeScaleOptions` narrow them to `string | number`.
+-- |
+-- | Verifies: (a) both ADT branches serialize correctly, (b) all four
+-- | fields accept both forms, (c) a single scale can mix forms across
+-- | the four fields (e.g. numeric min, string max), (d) defaults are
+-- | Nothing.
+testScaleMinMax :: Effect Unit
+testScaleMinMax = do
+  -- (a) SMNumber branch — numeric form for linear/log scales
+  let cfgNumeric = defaultConfig
+        { options = defaultOptions
+            { scales = Just $ Object.fromFoldable
+                [ Tuple "y" (defaultScaleConfig
+                    { min = Just (SMNumber 0.0)
+                    , max = Just (SMNumber 100.0)
+                    , suggestedMin = Just (SMNumber (-10.0))
+                    , suggestedMax = Just (SMNumber 110.0)
+                    })
+                ]
+            }
+        }
+  case Json.toObject (toChartJsConfig cfgNumeric) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject
+       >>= Object.lookup "y" >>= Json.toObject of
+    Nothing -> assertTrue' "numeric scale present" false
+    Just s -> do
+      assertEqual { actual: Object.lookup "min" s >>= Json.toNumber, expected: Just 0.0 }
+      assertEqual { actual: Object.lookup "max" s >>= Json.toNumber, expected: Just 100.0 }
+      assertEqual { actual: Object.lookup "suggestedMin" s >>= Json.toNumber, expected: Just (-10.0) }
+      assertEqual { actual: Object.lookup "suggestedMax" s >>= Json.toNumber, expected: Just 110.0 }
+
+  -- (b) SMString branch — string form for category and time scales
+  let cfgString = defaultConfig
+        { options = defaultOptions
+            { scales = Just $ Object.fromFoldable
+                [ Tuple "x" (defaultScaleConfig
+                    { min = Just (SMString "Jan")
+                    , max = Just (SMString "Dec")
+                    , suggestedMin = Just (SMString "Feb")
+                    , suggestedMax = Just (SMString "Nov")
+                    })
+                ]
+            }
+        }
+  case Json.toObject (toChartJsConfig cfgString) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject
+       >>= Object.lookup "x" >>= Json.toObject of
+    Nothing -> assertTrue' "string scale present" false
+    Just s -> do
+      assertEqual { actual: Object.lookup "min" s >>= Json.toString, expected: Just "Jan" }
+      assertEqual { actual: Object.lookup "max" s >>= Json.toString, expected: Just "Dec" }
+      assertEqual { actual: Object.lookup "suggestedMin" s >>= Json.toString, expected: Just "Feb" }
+      assertEqual { actual: Object.lookup "suggestedMax" s >>= Json.toString, expected: Just "Nov" }
+
+  -- (c) Mixed forms across the four fields on a single scale —
+  -- exercises the per-field encoder independence (numeric min + string
+  -- max isn't a real Chart.js use case but the encoder must support it
+  -- because the four fields are independently typed).
+  let cfgMixed = defaultConfig
+        { options = defaultOptions
+            { scales = Just $ Object.fromFoldable
+                [ Tuple "x" (defaultScaleConfig
+                    { min = Just (SMNumber 1.5)
+                    , max = Just (SMString "2025-01-15")
+                    , suggestedMin = Just (SMString "2024-12-01")
+                    , suggestedMax = Just (SMNumber 99.9)
+                    })
+                ]
+            }
+        }
+  case Json.toObject (toChartJsConfig cfgMixed) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject
+       >>= Object.lookup "x" >>= Json.toObject of
+    Nothing -> assertTrue' "mixed scale present" false
+    Just s -> do
+      assertEqual { actual: Object.lookup "min" s >>= Json.toNumber, expected: Just 1.5 }
+      assertEqual { actual: Object.lookup "max" s >>= Json.toString, expected: Just "2025-01-15" }
+      assertEqual { actual: Object.lookup "suggestedMin" s >>= Json.toString, expected: Just "2024-12-01" }
+      assertEqual { actual: Object.lookup "suggestedMax" s >>= Json.toNumber, expected: Just 99.9 }
+
+  -- (d) Time scale ISO date string — the canonical use case for the
+  -- string form. Not strictly different from (b) but documents intent.
+  let cfgTime = defaultConfig
+        { options = defaultOptions
+            { scales = Just $ Object.fromFoldable
+                [ Tuple "x" (defaultScaleConfig
+                    { "type" = Just TimeScale
+                    , min = Just (SMString "2026-01-01T00:00:00Z")
+                    , max = Just (SMString "2026-12-31T23:59:59Z")
+                    })
+                ]
+            }
+        }
+  case Json.toObject (toChartJsConfig cfgTime) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject
+       >>= Object.lookup "x" >>= Json.toObject of
+    Nothing -> assertTrue' "time scale present" false
+    Just s -> do
+      assertEqual { actual: Object.lookup "type" s >>= Json.toString, expected: Just "time" }
+      assertEqual { actual: Object.lookup "min" s >>= Json.toString, expected: Just "2026-01-01T00:00:00Z" }
+      assertEqual { actual: Object.lookup "max" s >>= Json.toString, expected: Just "2026-12-31T23:59:59Z" }
+
+  -- (e) Defaults: all four fields are Nothing on defaultScaleConfig.
+  -- Verifies the type widening didn't accidentally pre-populate any of
+  -- them.
+  assertTrue' "defaultScaleConfig.min is Nothing" (isNothing defaultScaleConfig.min)
+  assertTrue' "defaultScaleConfig.max is Nothing" (isNothing defaultScaleConfig.max)
+  assertTrue' "defaultScaleConfig.suggestedMin is Nothing" (isNothing defaultScaleConfig.suggestedMin)
+  assertTrue' "defaultScaleConfig.suggestedMax is Nothing" (isNothing defaultScaleConfig.suggestedMax)
+
+  -- (f) Eq/Show instances on the new ADT — derived via Generic, but
+  -- pin the behavior in case a future refactor changes the derivation.
+  assertTrue' "SMNumber 1.0 == SMNumber 1.0" (SMNumber 1.0 == SMNumber 1.0)
+  assertFalse (SMNumber 1.0 == SMNumber 2.0)
+  assertTrue' "SMString \"a\" == SMString \"a\"" (SMString "a" == SMString "a")
+  assertFalse (SMString "a" == SMString "b")
+  assertFalse (SMNumber 1.0 == SMString "1")  -- cross-constructor
+
+-- | Covers the `createChartAuto` / `updateChartAuto` convenience helpers
+-- | in `Chartjs`. These wrap the raw FFI variants and route based on
+-- | `hasOverlays` — the point of the test is to pin the routing decision
+-- | (which is the load-bearing piece) and the helper signatures. The
+-- | actual FFI calls aren't runnable here since there's no DOM; the
+-- | integration test suite exercises `createChartWithCallbacks` separately
+-- | and both branches of the dispatch land at already-tested wrappers.
+testAutoChartHelpers :: Effect Unit
+testAutoChartHelpers = do
+  -- (1) Plain config + no callbacks → hasOverlays returns false, so the
+  -- auto dispatch would pick the fast path (plain createChart).
+  let plainCfg = defaultConfig
+        { datasets =
+            [ defaultDataset
+                { label = "A"
+                , "data" = fromNumbers [1.0, 2.0, 3.0]
+                , backgroundColor = single (css "#4CAF50")
+                }
+            ]
+        }
+  assertFalse (hasOverlays defaultCallbacks plainCfg)
+
+  -- (2) Config with a PSImage dataset field → hasOverlays true via
+  -- extractDatasetOverlays. Auto dispatch would pick createChartWithCallbacks.
+  let fakeImg = unsafeToForeign { tag: "auto-test-image" }
+  let imageCfg = defaultConfig
+        { datasets =
+            [ defaultDataset
+                { label = "B"
+                , "data" = fromNumbers [1.0, 2.0]
+                , pointStyle = single (PSImage fakeImg)
+                }
+            ]
+        }
+  assertTrue' "hasOverlays with PSImage returns true"
+    (hasOverlays defaultCallbacks imageCfg)
+
+  -- (3) Config with a GradientColor → hasOverlays true via the existing
+  -- color overlay path. Auto dispatch picks createChartWithCallbacks.
+  let fakeGradient = unsafeCoerce { fake: "auto-gradient" } :: CanvasGradient
+  let gradientCfg = defaultConfig
+        { datasets =
+            [ defaultDataset
+                { label = "C"
+                , "data" = fromNumbers [1.0, 2.0]
+                , backgroundColor = single (GradientColor fakeGradient)
+                }
+            ]
+        }
+  assertTrue' "hasOverlays with GradientColor returns true"
+    (hasOverlays defaultCallbacks gradientCfg)
+
+  -- (4) Plain config + a callback → hasOverlays true via hasCallbacks.
+  -- Auto dispatch picks createChartWithCallbacks even though the config
+  -- itself has no non-JSON values.
+  let fakeOnClick = unsafeCoerce unit
+  let cbWithClick = defaultCallbacks { onClick = Just fakeOnClick }
+  assertTrue' "hasOverlays with onClick returns true"
+    (hasOverlays cbWithClick plainCfg)
+
+  -- (5) Type annotations pin the helper signatures. Any rename / retype
+  -- breaks compilation of this test file — same pattern as the FFI
+  -- smoke test for roadmap #15.
+  let _createSig = createChartAuto
+        :: HTMLElement -> ChartConfig -> Callbacks -> Effect ChartInstance
+  let _updateSig = updateChartAuto
+        :: ChartInstance -> ChartConfig -> Callbacks -> Maybe String -> Effect Unit
+  pure unit
+
 -- | Compile-time smoke test for the secondary FFI methods (#15). Runtime
 -- | behavior needs a DOM + real Chart.js instance, which this test suite
 -- | does not set up; instead we force the type checker to verify that
@@ -1959,6 +2632,203 @@ testFFISecondaryMethods = do
             _ = item.index :: Int
         in unit
   pure unit
+
+-- | Covers roadmap item #16 — six Chart.js fields across five test groups.
+-- | Five of the six were in the original spec (`Font.weight` and
+-- | `Font.lineHeight` widenings, `Dataset.angle` for PolarArea arcs,
+-- | `ArcElementConfig.selfJoin`, `PluginsConfig.colors`); the sixth
+-- | (`ChartOptions.startAngle` for chart-level PolarArea starting angle)
+-- | was a roadmap miss surfaced during implementation.
+-- |
+-- | Test groups:
+-- |   (1) Both Font ADTs together — `FontWeight` (all 5 constructors) and
+-- |       `LineHeight` (both constructors) via a shared `mkFontCfg` helper.
+-- |   (2) `Dataset.angle` at both the instance level and via
+-- |       `DatasetsDefaults.polarArea` (shared encoder invariant).
+-- |   (3) `ArcElementConfig.selfJoin`.
+-- |   (4) `PluginsConfig.colors` + `ColorsPluginOptions`, including the
+-- |       empty-object case that enables the plugin with Chart.js defaults.
+-- |   (5) `ChartOptions.startAngle`.
+testMiscMissingFields :: Effect Unit
+testMiscMissingFields = do
+  -- (1) Font ADTs — `FontWeight` (5 constructors) and `LineHeight`
+  -- (2 constructors) exercised together via a shared helper since both
+  -- live on the same Font record and share the same `options.font` path.
+  let mkFontCfg w lh = defaultConfig
+        { options = defaultOptions
+            { font = Just (defaultFont { weight = Just w, lineHeight = Just lh }) }
+        }
+  let lookupFont cfg = Json.toObject (toChartJsConfig cfg)
+        >>= Object.lookup "options" >>= Json.toObject
+        >>= Object.lookup "font" >>= Json.toObject
+
+  case lookupFont (mkFontCfg FWNormal (LHNumber 1.2)) of
+    Nothing -> assertTrue' "font cfg 1" false
+    Just f -> do
+      assertEqual { actual: Object.lookup "weight" f >>= Json.toString, expected: Just "normal" }
+      assertEqual { actual: Object.lookup "lineHeight" f >>= Json.toNumber, expected: Just 1.2 }
+
+  case lookupFont (mkFontCfg FWBold (LHString "1.5em")) of
+    Nothing -> assertTrue' "font cfg 2" false
+    Just f -> do
+      assertEqual { actual: Object.lookup "weight" f >>= Json.toString, expected: Just "bold" }
+      assertEqual { actual: Object.lookup "lineHeight" f >>= Json.toString, expected: Just "1.5em" }
+
+  case lookupFont (mkFontCfg FWLighter (LHString "150%")) of
+    Nothing -> assertTrue' "font cfg 3" false
+    Just f -> do
+      assertEqual { actual: Object.lookup "weight" f >>= Json.toString, expected: Just "lighter" }
+      assertEqual { actual: Object.lookup "lineHeight" f >>= Json.toString, expected: Just "150%" }
+
+  case lookupFont (mkFontCfg FWBolder (LHNumber 2.0)) of
+    Nothing -> assertTrue' "font cfg 4" false
+    Just f ->
+      assertEqual { actual: Object.lookup "weight" f >>= Json.toString, expected: Just "bolder" }
+
+  case lookupFont (mkFontCfg (FWNumeric 700.0) (LHNumber 1.0)) of
+    Nothing -> assertTrue' "font cfg 5" false
+    Just f ->
+      assertEqual { actual: Object.lookup "weight" f >>= Json.toNumber, expected: Just 700.0 }
+
+  -- defaultFont has both new fields as Nothing (no encoding)
+  assertTrue' "defaultFont.weight is Nothing" (isNothing defaultFont.weight)
+  assertTrue' "defaultFont.lineHeight is Nothing" (isNothing defaultFont.lineHeight)
+
+  -- Nothing → absent key (not `null`) for the Font ADT encoders.
+  -- `opt "weight" fontWeightToJson f.weight` uses catMaybes, so Nothing is
+  -- dropped entirely. Pin the invariant here so a future change to
+  -- fontToJson that accidentally emits `null` breaks a test.
+  let cfgBareFont = defaultConfig
+        { options = defaultOptions
+            { font = Just (defaultFont { family = Just "serif" }) }
+        }
+  case lookupFont cfgBareFont of
+    Nothing -> assertTrue' "bare font present" false
+    Just f -> do
+      assertTrue' "weight absent when Nothing" (isNothing (Object.lookup "weight" f))
+      assertTrue' "lineHeight absent when Nothing" (isNothing (Object.lookup "lineHeight" f))
+      -- Sanity: the other fields that *are* Just still land
+      assertEqual { actual: Object.lookup "family" f >>= Json.toString, expected: Just "serif" }
+
+  -- (2) Dataset.angle for PolarArea — serialized at both the instance level
+  -- and through DatasetsDefaults.polarArea via the shared encoder.
+  let ds = defaultDataset
+        { "data" = fromNumbers [10.0, 20.0, 30.0]
+        , angle = Just 72.0
+        }
+  case getFirstDatasetField "angle" (toChartJsConfig (defaultConfig { datasets = [ds] })) of
+    Nothing -> assertTrue' "dataset angle present" false
+    Just v -> assertEqual { actual: Json.toNumber v, expected: Just 72.0 }
+
+  -- Same field through DatasetsDefaults.polarArea (shared encoder)
+  let cfgDefaults = defaultConfig
+        { options = defaultOptions
+            { datasets = Just (defaultDatasetsDefaults
+                { polarArea = Just (defaultDatasetDefaults { angle = Just 45.0 }) })
+            }
+        }
+  case Json.toObject (toChartJsConfig cfgDefaults) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "datasets" >>= Json.toObject >>= Object.lookup "polarArea" >>= Json.toObject of
+    Nothing -> assertTrue' "polarArea defaults object" false
+    Just pa ->
+      assertEqual { actual: Object.lookup "angle" pa >>= Json.toNumber, expected: Just 45.0 }
+
+  -- (3) ArcElementConfig.selfJoin
+  let cfgArc = defaultConfig
+        { options = defaultOptions
+            { elements = Just (defaultElementsConfig
+                { arc = Just (defaultArcElementConfig { selfJoin = Just false }) })
+            }
+        }
+  case Json.toObject (toChartJsConfig cfgArc) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "arc" >>= Json.toObject of
+    Nothing -> assertTrue' "arc element config" false
+    Just a ->
+      assertEqual { actual: Object.lookup "selfJoin" a >>= Json.toBoolean, expected: Just false }
+
+  assertTrue' "defaultArcElementConfig.selfJoin is Nothing"
+    (isNothing defaultArcElementConfig.selfJoin)
+
+  -- selfJoin = Just true also encodes correctly (symmetry check — Chart.js
+  -- default is true so explicit setting is rare, but the field must encode
+  -- both values faithfully).
+  let cfgArcOn = defaultConfig
+        { options = defaultOptions
+            { elements = Just (defaultElementsConfig
+                { arc = Just (defaultArcElementConfig { selfJoin = Just true }) })
+            }
+        }
+  case Json.toObject (toChartJsConfig cfgArcOn) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "arc" >>= Json.toObject of
+    Nothing -> assertTrue' "arc element config (true)" false
+    Just a ->
+      assertEqual { actual: Object.lookup "selfJoin" a >>= Json.toBoolean, expected: Just true }
+
+  -- (4) ColorsPluginOptions under PluginsConfig.colors
+  let cfgColors = defaultConfig
+        { options = defaultOptions
+            { plugins = Just (defaultPluginsConfig
+                { colors = Just (defaultColorsPluginOptions
+                    { enabled = Just true, forceOverride = Just true }) })
+            }
+        }
+  case Json.toObject (toChartJsConfig cfgColors) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "plugins" >>= Json.toObject
+       >>= Object.lookup "colors" >>= Json.toObject of
+    Nothing -> assertTrue' "plugins.colors object" false
+    Just c -> do
+      assertEqual { actual: Object.lookup "enabled" c >>= Json.toBoolean, expected: Just true }
+      assertEqual { actual: Object.lookup "forceOverride" c >>= Json.toBoolean, expected: Just true }
+
+  -- All-Nothing colors plugin should still serialize as an empty object when
+  -- set (so consumers can enable the plugin via `Just defaultColorsPluginOptions`
+  -- and rely on Chart.js defaults for every field).
+  let cfgColorsEmpty = defaultConfig
+        { options = defaultOptions
+            { plugins = Just (defaultPluginsConfig { colors = Just defaultColorsPluginOptions }) }
+        }
+  case Json.toObject (toChartJsConfig cfgColorsEmpty) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "plugins" >>= Json.toObject
+       >>= Object.lookup "colors" >>= Json.toObject of
+    Nothing -> assertTrue' "plugins.colors empty object" false
+    Just c -> assertEqual { actual: Object.size c, expected: 0 }
+
+  -- Partial: only `forceOverride` set — `enabled` must be absent, not null.
+  -- Verifies the per-field optB doesn't accidentally coalesce Nothings.
+  let cfgColorsPartial = defaultConfig
+        { options = defaultOptions
+            { plugins = Just (defaultPluginsConfig
+                { colors = Just (defaultColorsPluginOptions { forceOverride = Just true }) })
+            }
+        }
+  case Json.toObject (toChartJsConfig cfgColorsPartial) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "plugins" >>= Json.toObject
+       >>= Object.lookup "colors" >>= Json.toObject of
+    Nothing -> assertTrue' "plugins.colors partial object" false
+    Just c -> do
+      assertEqual { actual: Object.size c, expected: 1 }
+      assertTrue' "enabled absent when Nothing" (isNothing (Object.lookup "enabled" c))
+      assertEqual { actual: Object.lookup "forceOverride" c >>= Json.toBoolean, expected: Just true }
+
+  assertTrue' "defaultColorsPluginOptions.enabled is Nothing"
+    (isNothing defaultColorsPluginOptions.enabled)
+  assertTrue' "defaultColorsPluginOptions.forceOverride is Nothing"
+    (isNothing defaultColorsPluginOptions.forceOverride)
+
+  -- (5) ChartOptions.startAngle for PolarArea at the chart level
+  let cfgStart = defaultConfig
+        { options = defaultOptions { startAngle = Just 90.0 } }
+  case Json.toObject (toChartJsConfig cfgStart) >>= Object.lookup "options" >>= Json.toObject of
+    Nothing -> assertTrue' "options object" false
+    Just o ->
+      assertEqual { actual: Object.lookup "startAngle" o >>= Json.toNumber, expected: Just 90.0 }
+
+  assertTrue' "defaultOptions.startAngle is Nothing" (isNothing defaultOptions.startAngle)
+
+  -- defaultPluginsConfig.colors is Nothing
+  assertTrue' "defaultPluginsConfig.colors is Nothing" (isNothing defaultPluginsConfig.colors)
 
 -- | Runtime coverage for `interactionOptionsToForeign` — verifies the
 -- | marshaled output has the expected JS object shape (correct keys, unset

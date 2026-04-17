@@ -22,7 +22,7 @@ module Chartjs.Callbacks
 
 import Prelude
 
-import Chartjs.Colors (extractDatasetColorOverlays)
+import Chartjs.Colors (extractDatasetOverlays)
 import Chartjs.FFI (ChartInstance)
 import Data.Array as Array
 import Data.Maybe (Maybe(..), isJust)
@@ -200,21 +200,23 @@ hasCallbacks cb =
 callbacksToForeign :: Callbacks -> Foreign
 callbacksToForeign cb = unsafeToForeign $ Object.fromFoldable $ callbackPairsFromCallbacks cb
 
--- | Build a combined overlays object with callbacks and dataset color overlays.
--- This is the main entry point for the FFI merge function.
+-- | Build a combined overlays object containing callbacks plus dataset
+-- | overlays (non-CSS colors and image point styles). This is the main
+-- | entry point for the FFI merge function.
 buildOverlays :: Callbacks -> ChartConfig -> Foreign
 buildOverlays cb cfg =
   let
     callbackPairs = callbackPairsFromCallbacks cb
-    colorPair = extractDatasetColorOverlays cfg.datasets <#>
+    datasetPair = extractDatasetOverlays cfg.datasets <#>
       \overlays -> Tuple "datasetOverlays" (unsafeToForeign overlays)
   in
     unsafeToForeign $ Object.fromFoldable $ Array.catMaybes
-      (map Just callbackPairs <> [colorPair])
+      (map Just callbackPairs <> [datasetPair])
 
--- | Check if there are any overlays that need to be merged (callbacks or non-CSS colors).
+-- | Check if there are any overlays that need to be merged (callbacks,
+-- | non-CSS colors, or image point styles).
 hasOverlays :: Callbacks -> ChartConfig -> Boolean
-hasOverlays cb cfg = hasCallbacks cb || isJust (extractDatasetColorOverlays cfg.datasets)
+hasOverlays cb cfg = hasCallbacks cb || isJust (extractDatasetOverlays cfg.datasets)
 
 -- Internal helper: extract callback pairs without wrapping in Object
 callbackPairsFromCallbacks :: Callbacks -> Array (Tuple String Foreign)

@@ -32,13 +32,13 @@ bun add chart.js
 module MyApp where
 
 import Prelude
-import Chartjs.Config (toChartJsConfig)
-import Chartjs.FFI (createChart, destroyChart)
+import Chartjs (createChartAuto, destroyChart)
+import Chartjs.Callbacks (defaultCallbacks)
 import Chartjs.Types (ChartType(..), defaultConfig, defaultDataset, defaultOptions,
   defaultPluginsConfig, defaultTitleConfig, fromNumbers, single, css)
 import Data.Maybe (Maybe(..))
 import Effect (Effect)
-import Web.HTML.HTMLCanvasElement (HTMLCanvasElement)
+import Web.HTML.HTMLElement (HTMLElement)
 
 myConfig = defaultConfig
   { chartType = Bar
@@ -58,14 +58,16 @@ myConfig = defaultConfig
       }
   }
 
-render :: HTMLCanvasElement -> Effect Unit
+render :: HTMLElement -> Effect Unit
 render canvas = do
-  inst <- createChart canvas (toChartJsConfig myConfig)
+  inst <- createChartAuto canvas myConfig defaultCallbacks
   -- ...later, to clean up:
   destroyChart inst
 ```
 
-`createChart` / `updateChart` / `destroyChart` cover the plain case. For charts that carry callbacks, gradients, or patterns (values that don't survive JSON serialization), use `createChartWithCallbacks` / `updateChartWithCallbacks` with overlays built via `buildOverlays`.
+**`createChartAuto` is the recommended entry point.** It inspects the config + callbacks and automatically routes through the overlay merge when needed — so consumers never have to choose between `createChart` and `createChartWithCallbacks`. If the config only contains JSON-compatible values (CSS colors, plain config records, no callbacks), the routing is equivalent to a direct `createChart` call with zero overhead. If any field contains a non-JSON value (a gradient color, a pattern color, a `PSImage` point style, or any configured `Callbacks` field), it transparently switches to `createChartWithCallbacks` and applies the overlay merge. The corresponding updater is `updateChartAuto`.
+
+The lower-level FFI wrappers (`createChart`, `updateChart`, `createChartWithCallbacks`, `updateChartWithCallbacks`, `buildOverlays`) are still exported and available for consumers who want explicit control over the dispatch — for example, to avoid rebuilding the overlay object on every update in a hot loop.
 
 ## Chart Types
 

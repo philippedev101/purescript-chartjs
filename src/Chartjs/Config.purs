@@ -5,7 +5,7 @@ module Chartjs.Config
 
 import Prelude (map, ($), (<<<), (<>))
 
-import Chartjs.Types (AngleLinesConfig, AnimationConfig, AnimationPropertyConfig, AnimationPropertySetting(..), AnimationSetting(..), AnimationValue(..), AnimationsConfig, ArcElementConfig, BarBorderRadius(..), BarBorderWidth(..), BarElementConfig, BarThickness(..), BorderSkipped(..), ChartConfig, ChartOptions, Clip(..), Color(..), Cutout(..), DataPoint(..), Dataset, DatasetCommonRow, DatasetDefaults, DatasetsDefaults, DecimationConfig, ElementsConfig, Fill(..), FillerConfig, Font, GridConfig, Indexable(..), InteractionConfig, IsoWeekday(..), Label(..), LayoutConfig, LegendConfig, LegendLabelsConfig, LegendTitleConfig, LineElementConfig, Padding(..), ParsingConfig, PluginsConfig, PointElementConfig, PointLabelsConfig, PointStyle(..), Radius, ScaleBorderConfig, ScaleConfig, ScaleDisplay(..), ScaleTitleConfig, SpanGaps(..), Stacked(..), Stepped(..), TicksConfig, TimeConfig, TitleConfig, TitleText(..), TooltipConfig, TransitionConfig, TransitionsConfig, animationTypeToString, axisToString, borderAlignToString, borderSkippedToString, capStyleToString, chartTypeToString, cubicInterpolationModeToString, decimationAlgorithmToString, drawTimeToString, easingToString, interactionModeToString, joinStyleToString, pointStyleToString, positionToString, scaleTypeToString, textAlignToString, timeUnitToString)
+import Chartjs.Types (AngleLinesConfig, AnimationConfig, AnimationPropertyConfig, AnimationPropertySetting(..), AnimationSetting(..), AnimationValue(..), AnimationsConfig, ArcElementConfig, BarBorderRadius(..), BarBorderWidth(..), BarElementConfig, BarThickness(..), BorderSkipped(..), ChartConfig, ChartOptions, Clip(..), Color(..), ColorsPluginOptions, Cutout(..), DataPoint(..), Dataset, DatasetCommonRow, DatasetDefaults, DatasetsDefaults, DecimationConfig, ElementsConfig, Fill(..), FillerConfig, Font, FontWeight(..), GridConfig, Indexable(..), InteractionConfig, IsoWeekday(..), Label(..), LayoutConfig, LegendConfig, LegendLabelsConfig, LegendTitleConfig, LineElementConfig, LineHeight(..), Padding(..), ParsingConfig, PluginsConfig, PointElementConfig, PointLabelsConfig, PointStyle(..), Radius, ScaleBorderConfig, ScaleConfig, ScaleDisplay(..), ScaleMinMax(..), ScaleTitleConfig, SpanGaps(..), Stacked(..), Stepped(..), TicksConfig, TimeConfig, TitleConfig, TitleText(..), TooltipConfig, TransitionConfig, TransitionsConfig, animationTypeToString, axisToString, borderAlignToString, borderSkippedToString, capStyleToString, chartTypeToString, cubicInterpolationModeToString, decimationAlgorithmToString, drawTimeToString, easingToString, interactionModeToString, joinStyleToString, pointStyleToString, positionToString, scaleTypeToString, textAlignToString, timeUnitToString)
 import Data.Argonaut.Core (Json)
 import Data.Argonaut.Core as Json
 import Data.Array (catMaybes)
@@ -121,10 +121,15 @@ datasetCommonFields ds =
   , optI "borderAlign" (Json.fromString <<< borderAlignToString) ds.borderAlign
   -- PolarArea
   , optI "circular" Json.fromBoolean ds.circular
+  , optN "angle" ds.angle
   -- Bubble
   , optI "radius" Json.fromNumber ds.radius
   , optI "hitRadius" Json.fromNumber ds.hitRadius
   , optI "hoverRadius" Json.fromNumber ds.hoverRadius
+  -- Animation overrides (dataset-level)
+  , opt "animation" animationSettingToJson ds.animation
+  , opt "animations" animationsConfigToJson ds.animations
+  , opt "transitions" transitionsConfigToJson ds.transitions
   -- Misc
   , optI "drawActiveElementsOnTop" Json.fromBoolean ds.drawActiveElementsOnTop
   , optS "xAxisID" ds.xAxisID
@@ -187,6 +192,7 @@ optionsToJson o =
     , opt "cutout" cutoutToJson o.cutout
     , optN "rotation" o.rotation
     , optN "circumference" o.circumference
+    , optN "startAngle" o.startAngle
     -- Structural
     , opt "datasets" datasetsDefaultsToJson o.datasets
     , opt "parsing" parsingToJson o.parsing
@@ -212,6 +218,14 @@ pluginsToJson p =
     , opt "tooltip" tooltipToJson p.tooltip
     , opt "decimation" decimationToJson p.decimation
     , opt "filler" fillerToJson p.filler
+    , opt "colors" colorsPluginToJson p.colors
+    ]
+
+colorsPluginToJson :: ColorsPluginOptions -> Json
+colorsPluginToJson c =
+  jsonObject $ catMaybes
+    [ optB "enabled" c.enabled
+    , optB "forceOverride" c.forceOverride
     ]
 
 titleToJson :: TitleConfig -> Json
@@ -339,10 +353,10 @@ scaleToJson s =
     , opt "display" scaleDisplayToJson s.display
     , opt "position" (Json.fromString <<< positionToString) s.position
     , opt "title" scaleTitleToJson s.title
-    , optN "min" s.min
-    , optN "max" s.max
-    , optN "suggestedMin" s.suggestedMin
-    , optN "suggestedMax" s.suggestedMax
+    , opt "min" scaleMinMaxToJson s.min
+    , opt "max" scaleMinMaxToJson s.max
+    , opt "suggestedMin" scaleMinMaxToJson s.suggestedMin
+    , opt "suggestedMax" scaleMinMaxToJson s.suggestedMax
     , optB "beginAtZero" s.beginAtZero
     , optB "reverse" s.reverse
     , opt "stacked" stackedToJson s.stacked
@@ -529,7 +543,7 @@ animationsConfigToJson = Json.fromObject <<< map animationPropertySettingToJson
 transitionConfigToJson :: TransitionConfig -> Json
 transitionConfigToJson t =
   jsonObject $ catMaybes
-    [ opt "animation" animationToJson t.animation
+    [ opt "animation" animationSettingToJson t.animation
     , opt "animations" animationsConfigToJson t.animations
     ]
 
@@ -623,6 +637,7 @@ arcElementToJson a =
     , optN "angle" a.angle
     , optN "spacing" a.spacing
     , optN "offset" a.offset
+    , optB "selfJoin" a.selfJoin
     ]
 
 -- ============================================================================
@@ -702,9 +717,22 @@ fontToJson f =
     [ optS "family" f.family
     , optN "size" f.size
     , optS "style" f.style
-    , optS "weight" f.weight
-    , optN "lineHeight" f.lineHeight
+    , opt "weight" fontWeightToJson f.weight
+    , opt "lineHeight" lineHeightToJson f.lineHeight
     ]
+
+fontWeightToJson :: FontWeight -> Json
+fontWeightToJson = case _ of
+  FWNormal -> Json.fromString "normal"
+  FWBold -> Json.fromString "bold"
+  FWLighter -> Json.fromString "lighter"
+  FWBolder -> Json.fromString "bolder"
+  FWNumeric n -> Json.fromNumber n
+
+lineHeightToJson :: LineHeight -> Json
+lineHeightToJson = case _ of
+  LHNumber n -> Json.fromNumber n
+  LHString s -> Json.fromString s
 
 -- | Convert a Color to JSON. CSS strings become JSON strings.
 -- | Gradient/Pattern produce null (the FFI overlay merge replaces them).
@@ -717,6 +745,7 @@ colorToJson = case _ of
 pointStyleToJson :: PointStyle -> Json
 pointStyleToJson = case _ of
   PSFalse -> Json.fromBoolean false
+  PSImage _ -> Json.jsonNull  -- replaced via datasetOverlays in mergeOverlays
   ps -> Json.fromString (pointStyleToString ps)
 
 borderSkippedToJson :: BorderSkipped -> Json
@@ -751,6 +780,11 @@ cutoutToJson :: Cutout -> Json
 cutoutToJson = case _ of
   CutoutPixels n -> Json.fromNumber n
   CutoutPercent s -> Json.fromString s
+
+scaleMinMaxToJson :: ScaleMinMax -> Json
+scaleMinMaxToJson = case _ of
+  SMNumber n -> Json.fromNumber n
+  SMString s -> Json.fromString s
 
 barThicknessToJson :: BarThickness -> Json
 barThicknessToJson = case _ of

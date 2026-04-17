@@ -27,6 +27,7 @@ module Chartjs.Types
   , Padding(..)
   , AnimationSetting(..)
   , ScaleDisplay(..)
+  , ScaleMinMax(..)
   -- Union Types
   , SpanGaps(..)
   , Clip(..)
@@ -44,8 +45,11 @@ module Chartjs.Types
   , CanvasGradient
   , CanvasPattern
   , css
+  , psImage
   -- Font
   , Font
+  , FontWeight(..)
+  , LineHeight(..)
   -- Dataset
   , DatasetCommonRow
   , Dataset
@@ -69,6 +73,7 @@ module Chartjs.Types
   , TooltipConfig
   , DecimationConfig
   , FillerConfig
+  , ColorsPluginOptions
   , PluginsConfig
   -- Animation
   , AnimationConfig
@@ -117,6 +122,7 @@ module Chartjs.Types
   , defaultTooltipConfig
   , defaultDecimationConfig
   , defaultFillerConfig
+  , defaultColorsPluginOptions
   , defaultPluginsConfig
   , defaultAnimationConfig
   , defaultInteractionConfig
@@ -150,8 +156,9 @@ import Data.Generic.Rep (class Generic)
 import Data.Maybe (Maybe(..))
 import Data.Show.Generic (genericShow)
 import Data.Tuple (Tuple(..))
-import Foreign (Foreign)
+import Foreign (Foreign, unsafeToForeign)
 import Foreign.Object (Object)
+import Web.HTML.HTMLImageElement (HTMLImageElement)
 
 -- ============================================================================
 -- Chart Type
@@ -224,17 +231,62 @@ axisToString = case _ of
   XAxis -> "x"
   YAxis -> "y"
 
--- | Point marker styles. `PSFalse` disables the marker.
+-- | Point marker styles. `PSFalse` disables the marker. `PSImage` wraps an
+-- | `HTMLImageElement` or `HTMLCanvasElement` for image-based point styles —
+-- | the referenced element's natural `width` / `height` determine the drawn
+-- | size at render time (the `pointRadius` field does not apply).
+-- |
+-- | Image point styles cannot be JSON-serialized and go through the overlay
+-- | mechanism in `Chartjs.Colors` / `Chartjs.Callbacks` — you must create the
+-- | chart via `createChartWithCallbacks` (or anything that builds overlays)
+-- | for a `PSImage` dataset pointStyle to render. Ensure the wrapped image
+-- | has finished loading before the chart is created; Chart.js reads
+-- | `width`/`height` at draw time and draws nothing if they are zero.
+-- |
+-- | Note: `PSImage` is currently supported only on `Dataset.pointStyle`.
+-- | Setting it on options-level fields (legend, element defaults) silently
+-- | produces a `null` in the JSON config with no overlay replacement.
 data PointStyle
   = PSCircle | PSCross | PSCrossRot | PSDash | PSLine
   | PSRect | PSRectRounded | PSRectRot | PSStar | PSTriangle
   | PSFalse
+  | PSImage Foreign
 
-derive instance Eq PointStyle
-derive instance Generic PointStyle _
-instance Show PointStyle where show = genericShow
+-- `PSImage` wraps a `Foreign` reference with no intrinsic equality, so two
+-- `PSImage` values always compare not-equal. Consumers who need identity
+-- comparison should unwrap via `Foreign` operations themselves.
+instance Eq PointStyle where
+  eq PSCircle PSCircle = true
+  eq PSCross PSCross = true
+  eq PSCrossRot PSCrossRot = true
+  eq PSDash PSDash = true
+  eq PSLine PSLine = true
+  eq PSRect PSRect = true
+  eq PSRectRounded PSRectRounded = true
+  eq PSRectRot PSRectRot = true
+  eq PSStar PSStar = true
+  eq PSTriangle PSTriangle = true
+  eq PSFalse PSFalse = true
+  eq (PSImage _) (PSImage _) = false
+  eq _ _ = false
 
--- | Convert to the Chart.js string representation.
+instance Show PointStyle where
+  show PSCircle = "PSCircle"
+  show PSCross = "PSCross"
+  show PSCrossRot = "PSCrossRot"
+  show PSDash = "PSDash"
+  show PSLine = "PSLine"
+  show PSRect = "PSRect"
+  show PSRectRounded = "PSRectRounded"
+  show PSRectRot = "PSRectRot"
+  show PSStar = "PSStar"
+  show PSTriangle = "PSTriangle"
+  show PSFalse = "PSFalse"
+  show (PSImage _) = "(PSImage ...)"
+
+-- | Convert to the Chart.js string representation. Returns `""` for
+-- | `PSImage`, which has no string form — use `pointStyleToJson` and the
+-- | overlay path for serialization.
 pointStyleToString :: PointStyle -> String
 pointStyleToString = case _ of
   PSCircle -> "circle"
@@ -248,6 +300,7 @@ pointStyleToString = case _ of
   PSStar -> "star"
   PSTriangle -> "triangle"
   PSFalse -> "false"
+  PSImage _ -> ""
 
 -- | Which border to skip on bar elements. `BSFalse` draws all borders.
 data BorderSkipped
@@ -550,6 +603,18 @@ data AnimationSetting
 
 -- Note: Eq/Show derived after AnimationConfig is defined below.
 
+-- | Scale `min` / `max` / `suggestedMin` / `suggestedMax` value. Numeric
+-- | for linear/logarithmic/radial scales, string for category scales
+-- | (matches a label) and time scales (an ISO date or any string the
+-- | configured time adapter parses). Chart.js's `CategoryScaleOptions`
+-- | and `TimeScaleOptions` both type these as `string | number`; the
+-- | base `CoreScaleOptions` types them as `unknown` (fully untyped).
+data ScaleMinMax = SMNumber Number | SMString String
+
+derive instance Eq ScaleMinMax
+derive instance Generic ScaleMinMax _
+instance Show ScaleMinMax where show = genericShow
+
 -- | Scale display: true, false, or "auto".
 data ScaleDisplay = DisplayShown | DisplayHidden | DisplayAuto
 
@@ -676,17 +741,52 @@ instance Show Color where
 css :: String -> Color
 css = CSSColor
 
+-- | Convenience constructor for `PSImage` from a typed `HTMLImageElement`.
+-- | Equivalent to `PSImage (unsafeToForeign img)`. For `HTMLCanvasElement`
+-- | or other `CanvasImageSource` values, use `PSImage` directly with
+-- | `unsafeToForeign`.
+-- |
+-- | The referenced image must be fully loaded before the chart is created —
+-- | Chart.js reads `width`/`height` at draw time and draws nothing if they
+-- | are zero. Route the config through `createChartWithCallbacks` so the
+-- | overlay merge can substitute the live reference into the config.
+psImage :: HTMLImageElement -> PointStyle
+psImage img = PSImage (unsafeToForeign img)
+
 -- ============================================================================
 -- Font
 -- ============================================================================
+
+-- | CSS font-weight value. Mirrors Chart.js's `FontSpec.weight` which
+-- | accepts specific keyword strings or a numeric weight (100–900).
+data FontWeight
+  = FWNormal
+  | FWBold
+  | FWLighter
+  | FWBolder
+  | FWNumeric Number
+
+derive instance Eq FontWeight
+derive instance Generic FontWeight _
+instance Show FontWeight where show = genericShow
+
+-- | CSS line-height value. Mirrors Chart.js's `FontSpec.lineHeight` which
+-- | accepts a unitless number or any CSS string (e.g. `"1.5em"`, `"150%"`).
+data LineHeight
+  = LHNumber Number
+  | LHString String
+
+derive instance Eq LineHeight
+derive instance Generic LineHeight _
+instance Show LineHeight where show = genericShow
 
 -- | Font configuration for Chart.js text elements.
 type Font =
   { family :: Maybe String
   , size :: Maybe Number
-  , style :: Maybe String    -- "normal", "italic", "oblique"
-  , weight :: Maybe String   -- "normal", "bold", or numeric as string
-  , lineHeight :: Maybe Number
+  , style :: Maybe String    -- "normal" | "italic" | "oblique" | "initial" | "inherit"
+  , weight :: Maybe FontWeight
+  , lineHeight :: Maybe LineHeight
   }
 
 -- ============================================================================
@@ -778,10 +878,26 @@ type DatasetCommonRow r =
   , borderAlign :: Maybe (Indexable BorderAlign)
   -- PolarArea
   , circular :: Maybe (Indexable Boolean)
+  , angle :: Maybe Number              -- PolarArea arc angle (default: circumference / arc count)
   -- Bubble
   , radius :: Maybe (Indexable Number)
   , hitRadius :: Maybe (Indexable Number)
   , hoverRadius :: Maybe (Indexable Number)
+  -- Animation overrides (dataset-level). Resolves against chart-level
+  -- defaults in `ChartOptions` when unset. Animation callbacks
+  -- (`onProgress` / `onComplete`) are NOT configurable per-dataset —
+  -- use the chart-level `Callbacks.animationOnProgress` /
+  -- `animationOnComplete` overlay path instead.
+  --
+  -- Note: Chart.js's TypeScript declines these fields on
+  -- `BubbleControllerDatasetOptions` specifically, but the runtime
+  -- option resolver walks the scope chain regardless of chart type, so
+  -- setting them on a bubble dataset works at runtime via this PS
+  -- library — slightly more permissive than Chart.js's TS, matches
+  -- runtime behavior.
+  , animation :: Maybe AnimationSetting
+  , animations :: Maybe AnimationsConfig
+  , transitions :: Maybe TransitionsConfig
   -- Misc
   , drawActiveElementsOnTop :: Maybe (Indexable Boolean)
   , xAxisID :: Maybe String
@@ -935,10 +1051,10 @@ type ScaleConfig =
   , display :: Maybe ScaleDisplay
   , position :: Maybe Position
   , title :: Maybe ScaleTitleConfig
-  , min :: Maybe Number
-  , max :: Maybe Number
-  , suggestedMin :: Maybe Number
-  , suggestedMax :: Maybe Number
+  , min :: Maybe ScaleMinMax
+  , max :: Maybe ScaleMinMax
+  , suggestedMin :: Maybe ScaleMinMax
+  , suggestedMax :: Maybe ScaleMinMax
   , beginAtZero :: Maybe Boolean
   , reverse :: Maybe Boolean
   , stacked :: Maybe Stacked
@@ -1082,6 +1198,14 @@ type FillerConfig =
   , propagate :: Maybe Boolean
   }
 
+-- | Built-in `colors` plugin options. When `enabled` (default `true`), the
+-- | plugin auto-assigns colors to datasets from a built-in palette. Set
+-- | `forceOverride` to `true` to override any user-set colors.
+type ColorsPluginOptions =
+  { enabled :: Maybe Boolean
+  , forceOverride :: Maybe Boolean
+  }
+
 -- | Top-level plugin configuration.
 type PluginsConfig =
   { title :: Maybe TitleConfig
@@ -1090,6 +1214,7 @@ type PluginsConfig =
   , tooltip :: Maybe TooltipConfig
   , decimation :: Maybe DecimationConfig
   , filler :: Maybe FillerConfig
+  , colors :: Maybe ColorsPluginOptions
   }
 
 -- ============================================================================
@@ -1165,9 +1290,13 @@ instance Show AnimationPropertySetting where show = genericShow
 -- | Keys are property names or group names (e.g., "colors", "numbers", "x", "tension").
 type AnimationsConfig = Object AnimationPropertySetting
 
--- | Animation overrides for a specific update mode (tier 3).
+-- | Animation overrides for a specific update mode (tier 3). The
+-- | `animation` field is `Maybe AnimationSetting` (not `AnimationConfig`)
+-- | so consumers can pass `Just AnimationDisabled` to fully disable a
+-- | per-mode animation — the canonical Chart.js idiom for "instant
+-- | hover transitions" or "no-animation resize."
 type TransitionConfig =
-  { animation :: Maybe AnimationConfig
+  { animation :: Maybe AnimationSetting
   , animations :: Maybe AnimationsConfig
   }
 
@@ -1274,6 +1403,7 @@ type ArcElementConfig =
   , angle :: Maybe Number
   , spacing :: Maybe Number
   , offset :: Maybe Number
+  , selfJoin :: Maybe Boolean         -- default true; false prevents 100%-arc visual join
   }
 
 -- | Default element styling overrides.
@@ -1320,6 +1450,7 @@ type ChartOptions =
   , cutout :: Maybe Cutout             -- pixels (number) or percentage ("50%")
   , rotation :: Maybe Number
   , circumference :: Maybe Number
+  , startAngle :: Maybe Number         -- PolarArea chart-level starting angle in degrees (0 = top)
   -- Structural (chart-level dataset defaults & data behavior)
   , datasets :: Maybe DatasetsDefaults  -- per-chart-type dataset default fields
   , parsing :: Maybe ParsingConfig      -- chart-level parsing config
@@ -1418,9 +1549,13 @@ defaultDataset =
   , weight: Nothing
   , borderAlign: Nothing
   , circular: Nothing
+  , angle: Nothing
   , radius: Nothing
   , hitRadius: Nothing
   , hoverRadius: Nothing
+  , animation: Nothing
+  , animations: Nothing
+  , transitions: Nothing
   , drawActiveElementsOnTop: Nothing
   , xAxisID: Nothing
   , yAxisID: Nothing
@@ -1697,6 +1832,14 @@ defaultPluginsConfig =
   , tooltip: Nothing
   , decimation: Nothing
   , filler: Nothing
+  , colors: Nothing
+  }
+
+-- | All optional fields set to `Nothing`.
+defaultColorsPluginOptions :: ColorsPluginOptions
+defaultColorsPluginOptions =
+  { enabled: Nothing
+  , forceOverride: Nothing
   }
 
 -- | All optional fields set to `Nothing`.
@@ -1818,6 +1961,7 @@ defaultArcElementConfig =
   , angle: Nothing
   , spacing: Nothing
   , offset: Nothing
+  , selfJoin: Nothing
   }
 
 -- | All optional fields set to `Nothing`.
@@ -1858,6 +2002,7 @@ defaultOptions =
   , cutout: Nothing
   , rotation: Nothing
   , circumference: Nothing
+  , startAngle: Nothing
   , datasets: Nothing
   , parsing: Nothing
   , normalized: Nothing
@@ -1930,9 +2075,13 @@ defaultDatasetDefaults =
   , weight: Nothing
   , borderAlign: Nothing
   , circular: Nothing
+  , angle: Nothing
   , radius: Nothing
   , hitRadius: Nothing
   , hoverRadius: Nothing
+  , animation: Nothing
+  , animations: Nothing
+  , transitions: Nothing
   , drawActiveElementsOnTop: Nothing
   , xAxisID: Nothing
   , yAxisID: Nothing
