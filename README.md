@@ -34,8 +34,8 @@ module MyApp where
 import Prelude
 import Chartjs (createChartAuto, destroyChart)
 import Chartjs.Callbacks (defaultCallbacks)
-import Chartjs.Types (ChartType(..), defaultConfig, defaultDataset, defaultOptions,
-  defaultPluginsConfig, defaultTitleConfig, fromNumbers, single, css)
+import Chartjs.Types (ChartType(..), TitleText(..), defaultConfig, defaultDataset,
+  defaultOptions, defaultPluginsConfig, defaultTitleConfig, fromNumbers, siValue, css)
 import Data.Maybe (Maybe(..))
 import Effect (Effect)
 import Web.HTML.HTMLElement (HTMLElement)
@@ -47,13 +47,15 @@ myConfig = defaultConfig
       [ defaultDataset
           { label = "Revenue"
           , "data" = fromNumbers [100.0, 200.0, 150.0, 300.0]
-          , backgroundColor = single (css "#4CAF50")
+          , backgroundColor = siValue (css "#4CAF50")
           }
       ]
   , options = defaultOptions
       { plugins = Just defaultPluginsConfig
           { title = Just defaultTitleConfig
-              { display = Just true, text = Just "Monthly Revenue" }
+              { display = Just true
+              , text = Just (TitleSingle "Monthly Revenue")
+              }
           }
       }
   }
@@ -114,7 +116,7 @@ Use PureScript's record update syntax to override what you need:
 defaultDataset
   { label = "Sales"
   , "data" = fromNumbers [10.0, 20.0, 30.0]
-  , borderWidth = single (BarBorderWidthUniform 2.0)
+  , borderWidth = siValue (BarBorderWidthUniform 2.0)
   }
 ```
 
@@ -142,15 +144,17 @@ css :: String -> Color
 css = CSSColor
 ```
 
-Color fields on datasets use `Indexable Color` — either a single color or one per data point:
+Color fields on datasets use `ScriptableIndexable Color` — a single value, a per-item array, or a scriptable function:
 
 ```purescript
-single  :: forall a. a -> Maybe (Indexable a)        -- one value for all points
-perItem :: forall a. Array a -> Maybe (Indexable a)  -- one value per point
+siValue :: forall a. a -> Maybe (ScriptableIndexable a)        -- one value for all points
+siArray :: forall a. Array a -> Maybe (ScriptableIndexable a)  -- one value per point
+siFn    :: forall a. (ScriptableContext -> a) -> Maybe (ScriptableIndexable a)  -- dynamic
 
 -- Examples:
-backgroundColor = single (css "#4CAF50")
-backgroundColor = perItem [css "#FF6384", css "#36A2EB", css "#FFCE56"]
+backgroundColor = siValue (css "#4CAF50")
+backgroundColor = siArray [css "#FF6384", css "#36A2EB", css "#FFCE56"]
+backgroundColor = siFn (\ctx -> css (if ctx.dataIndex == 0 then "#FF6384" else "#36A2EB"))
 ```
 
 Gradients and patterns are created via effectful FFI calls:
@@ -194,7 +198,7 @@ options = defaultOptions
           }
       , bar = Just $ defaultDatasetDefaults
           { barPercentage = Just 0.8
-          , backgroundColor = single (css "#4CAF50")
+          , backgroundColor = siValue (css "#4CAF50")
           }
       }
   }
