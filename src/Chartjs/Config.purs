@@ -5,7 +5,7 @@ module Chartjs.Config
 
 import Prelude (map, ($), (<<<), (<>))
 
-import Chartjs.Types (AngleLinesConfig, AnimationConfig, AnimationPropertyConfig, AnimationPropertySetting(..), AnimationSetting(..), AnimationValue(..), AnimationsConfig, ArcBorderRadius(..), ArcElementConfig, BarBorderRadius(..), BarBorderWidth(..), BarElementConfig, BarThickness(..), InflateAmount(..), BorderSkipped(..), ChartConfig, ChartOptions, Clip(..), Color(..), ColorsPluginOptions, Cutout(..), DataPoint(..), Dataset, DatasetCommonRow, DatasetDefaults, DatasetsDefaults, DecimationConfig, ElementsConfig, Fill(..), FillerConfig, Font, FontWeight(..), GridConfig, Indexable(..), InteractionConfig, IsoWeekday(..), Label(..), LayoutConfig, LegendConfig, LegendLabelsConfig, LegendTitleConfig, LineElementConfig, LineHeight(..), Padding(..), ParsingConfig, PluginsConfig, PointElementConfig, PointLabelsConfig, PointStyle(..), Radius, ScaleBorderConfig, ScaleConfig, ScaleDisplay(..), ScaleMinMax(..), ScaleTitleConfig, Scriptable(..), ScriptableIndexable(..), SpanGaps(..), Stacked(..), Stepped(..), TicksConfig, TimeConfig, TitleConfig, TitleText(..), TooltipConfig, TransitionConfig, TransitionsConfig, animationTypeToString, axisToString, borderAlignToString, borderSkippedToString, capStyleToString, chartTypeToString, cubicInterpolationModeToString, decimationAlgorithmToString, drawTimeToString, easingToString, interactionModeToString, joinStyleToString, pointStyleToString, positionToString, scaleTypeToString, textAlignToString, timeUnitToString)
+import Chartjs.Types (AngleLinesConfig, AnimationConfig, AnimationPropertyConfig, AnimationPropertySetting(..), AnimationSetting(..), AnimationValue(..), AnimationsConfig, ArcBorderRadius(..), ArcElementConfig, BarBorderRadius(..), BarBorderWidth(..), BarElementConfig, BarThickness(..), InflateAmount(..), PointLabelDisplay(..), BorderSkipped(..), ChartConfig, ChartOptions, Clip(..), Color(..), ColorsPluginOptions, Cutout(..), DataPoint(..), Dataset, DatasetCommonRow, DatasetDefaults, DatasetsDefaults, DecimationConfig, ElementsConfig, Fill(..), FillerConfig, Font, FontWeight(..), GridConfig, Indexable(..), InteractionConfig, IsoWeekday(..), Label(..), LayoutConfig, LegendConfig, LegendLabelsConfig, LegendTitleConfig, LineElementConfig, LineHeight(..), Padding(..), ParsingConfig, PluginsConfig, PointElementConfig, PointLabelsConfig, PointStyle(..), Radius, ScaleBorderConfig, ScaleConfig, ScaleDisplay(..), ScaleMinMax(..), ScaleTitleConfig, Scriptable(..), ScriptableIndexable(..), SpanGaps(..), Stacked(..), Stepped(..), TicksConfig, TimeConfig, TitleConfig, TitleText(..), TooltipConfig, TransitionConfig, TransitionsConfig, animationTypeToString, axisToString, borderAlignToString, borderSkippedToString, capStyleToString, chartTypeToString, cubicInterpolationModeToString, decimationAlgorithmToString, drawTimeToString, easingToString, interactionModeToString, joinStyleToString, pointStyleToString, positionToString, scaleTypeToString, textAlignToString, timeUnitToString)
 import Data.Argonaut.Core (Json)
 import Data.Argonaut.Core as Json
 import Data.Array (catMaybes)
@@ -243,8 +243,8 @@ titleToJson t =
   jsonObject $ catMaybes
     [ optB "display" t.display
     , opt "text" titleTextToJson t.text
-    , optS "color" t.color
-    , opt "font" fontToJson t.font
+    , opt "color" colorToJson t.color                          -- #42
+    , optSc "font" fontToJson t.font                           -- #44
     , opt "padding" paddingToJson t.padding
     , opt "align" (Json.fromString <<< textAlignToString) t.align
     , opt "position" (Json.fromString <<< positionToString) t.position
@@ -272,8 +272,8 @@ legendLabelsToJson ll =
   jsonObject $ catMaybes
     [ optN "boxWidth" ll.boxWidth
     , optN "boxHeight" ll.boxHeight
-    , optS "color" ll.color
-    , opt "font" fontToJson ll.font
+    , opt "color" colorToJson ll.color                         -- #42
+    , optSc "font" fontToJson ll.font                          -- #44
     , optN "padding" ll.padding
     , opt "pointStyle" pointStyleToJson ll.pointStyle
     , opt "textAlign" (Json.fromString <<< textAlignToString) ll.textAlign
@@ -288,8 +288,8 @@ legendTitleToJson lt =
   jsonObject $ catMaybes
     [ optB "display" lt.display
     , optS "text" lt.text
-    , optS "color" lt.color
-    , opt "font" fontToJson lt.font
+    , opt "color" colorToJson lt.color                         -- #42
+    , optSc "font" fontToJson lt.font                          -- #44
     , opt "padding" paddingToJson lt.padding
     ]
 
@@ -389,7 +389,7 @@ scaleToJson s =
     , optS "axis" s.axis
     , opt "adapters" (\a -> jsonObject $ catMaybes [opt "date" (\d -> unsafeCoerce d :: Json) a.date]) s.adapters
     , optB "alignToPixels" s.alignToPixels
-    , optS "backgroundColor" s.backgroundColor
+    , opt "backgroundColor" colorToJson s.backgroundColor
     ]
 
 scaleTitleToJson :: ScaleTitleConfig -> Json
@@ -398,8 +398,8 @@ scaleTitleToJson st =
     [ optB "display" st.display
     , opt "align" (Json.fromString <<< textAlignToString) st.align
     , opt "text" titleTextToJson st.text
-    , optS "color" st.color
-    , opt "font" fontToJson st.font
+    , opt "color" colorToJson st.color                         -- #42
+    , optSc "font" fontToJson st.font                          -- #44
     , opt "padding" paddingToJson st.padding
     ]
 
@@ -408,7 +408,7 @@ ticksToJson t =
   jsonObject $ catMaybes
     [ optB "display" t.display
     , optSI "color" colorToJson t.color                            -- #36
-    , opt "font" fontToJson t.font
+    , optSc "font" fontToJson t.font                               -- #44
     , optN "padding" t.padding
     , opt "align" (Json.fromString <<< textAlignToString) t.align
     , optS "crossAlign" t.crossAlign
@@ -457,7 +457,7 @@ scaleBorderToJson :: ScaleBorderConfig -> Json
 scaleBorderToJson b =
   jsonObject $ catMaybes
     [ optB "display" b.display
-    , optS "color" b.color
+    , opt "color" colorToJson b.color
     , optN "width" b.width
     , optSc "dash" numArrayToJson b.dash                           -- #36
     , optSc "dashOffset" Json.fromNumber b.dashOffset              -- #36
@@ -481,23 +481,23 @@ angleLinesToJson :: AngleLinesConfig -> Json
 angleLinesToJson a =
   jsonObject $ catMaybes
     [ optB "display" a.display
-    , optS "color" a.color
-    , optN "lineWidth" a.lineWidth
-    , opt "borderDash" numArrayToJson a.borderDash
-    , optN "borderDashOffset" a.borderDashOffset
+    , optSc "color" colorToJson a.color                        -- #40
+    , optSc "lineWidth" Json.fromNumber a.lineWidth            -- #40
+    , optSc "borderDash" numArrayToJson a.borderDash           -- #40
+    , optSc "borderDashOffset" Json.fromNumber a.borderDashOffset -- #40
     ]
 
 pointLabelsToJson :: PointLabelsConfig -> Json
 pointLabelsToJson p =
   jsonObject $ catMaybes
-    [ optB "display" p.display
-    , optS "color" p.color
-    , opt "font" fontToJson p.font
+    [ opt "display" pointLabelDisplayToJson p.display          -- #45
+    , optSc "color" colorToJson p.color                        -- #41
+    , optSc "font" fontToJson p.font                           -- #44
     , optN "padding" p.padding
     , optB "centerPointLabels" p.centerPointLabels
-    , optS "backdropColor" p.backdropColor
+    , optSc "backdropColor" colorToJson p.backdropColor        -- #41
     , optN "backdropPadding" p.backdropPadding
-    , optN "borderRadius" p.borderRadius
+    , optSc "borderRadius" Json.fromNumber p.borderRadius      -- #41
     ]
 
 -- ============================================================================
@@ -602,6 +602,9 @@ pointElementToJson p =
     , optSI "hitRadius" Json.fromNumber p.hitRadius
     , optSI "hoverRadius" Json.fromNumber p.hoverRadius
     , optSI "hoverBorderWidth" Json.fromNumber p.hoverBorderWidth
+    , optSI "hoverBackgroundColor" colorToJson p.hoverBackgroundColor -- #43
+    , optSI "hoverBorderColor" colorToJson p.hoverBorderColor        -- #43
+    , optSI "drawActiveElementsOnTop" Json.fromBoolean p.drawActiveElementsOnTop -- #43
     ]
 
 lineElementToJson :: LineElementConfig -> Json
@@ -619,6 +622,15 @@ lineElementToJson l =
     , optSI "cubicInterpolationMode" (Json.fromString <<< cubicInterpolationModeToString) l.cubicInterpolationMode
     , optSI "fill" fillToJson l.fill
     , optSI "stepped" steppedToJson l.stepped
+    , optSI "hoverBackgroundColor" colorToJson l.hoverBackgroundColor -- #43
+    , optSI "hoverBorderColor" colorToJson l.hoverBorderColor        -- #43
+    , optSI "hoverBorderWidth" Json.fromNumber l.hoverBorderWidth    -- #43
+    , optSI "hoverBorderCapStyle" (Json.fromString <<< capStyleToString) l.hoverBorderCapStyle -- #43
+    , optSI "hoverBorderDash" numArrayToJson l.hoverBorderDash       -- #43
+    , optSI "hoverBorderDashOffset" Json.fromNumber l.hoverBorderDashOffset -- #43
+    , optSI "hoverBorderJoinStyle" (Json.fromString <<< joinStyleToString) l.hoverBorderJoinStyle -- #43
+    , optSI "spanGaps" spanGapsToJson l.spanGaps                     -- #43
+    , opt "segment" (\s -> unsafeCoerce s :: Json) l.segment         -- #43
     ]
 
 barElementToJson :: BarElementConfig -> Json
@@ -631,6 +643,11 @@ barElementToJson b =
     , optSI "borderRadius" barBorderRadiusToJson b.borderRadius
     , optSI "inflateAmount" inflateAmountToJson b.inflateAmount
     , optSI "pointStyle" pointStyleToJson b.pointStyle
+    , optSI "base" Json.fromNumber b.base                            -- #43
+    , optSI "hoverBackgroundColor" colorToJson b.hoverBackgroundColor -- #43
+    , optSI "hoverBorderColor" colorToJson b.hoverBorderColor        -- #43
+    , optSI "hoverBorderWidth" Json.fromNumber b.hoverBorderWidth    -- #43
+    , optSI "hoverBorderRadius" barBorderRadiusToJson b.hoverBorderRadius -- #43
     ]
 
 arcElementToJson :: ArcElementConfig -> Json
@@ -649,6 +666,13 @@ arcElementToJson a =
     , optSI "spacing" Json.fromNumber a.spacing
     , optSI "offset" Json.fromNumber a.offset
     , optSI "selfJoin" Json.fromBoolean a.selfJoin
+    , optSI "hoverBackgroundColor" colorToJson a.hoverBackgroundColor -- #43
+    , optSI "hoverBorderColor" colorToJson a.hoverBorderColor        -- #43
+    , optSI "hoverBorderWidth" Json.fromNumber a.hoverBorderWidth    -- #43
+    , optSI "hoverBorderDash" numArrayToJson a.hoverBorderDash       -- #43
+    , optSI "hoverBorderDashOffset" Json.fromNumber a.hoverBorderDashOffset -- #43
+    , optSI "hoverOffset" Json.fromNumber a.hoverOffset              -- #43
+    , optSI "spacingMode" Json.fromString a.spacingMode              -- #43
     ]
 
 -- ============================================================================
@@ -842,6 +866,11 @@ inflateAmountToJson :: InflateAmount -> Json
 inflateAmountToJson = case _ of
   IANumber n -> Json.fromNumber n
   IAAuto -> Json.fromString "auto"
+
+pointLabelDisplayToJson :: PointLabelDisplay -> Json
+pointLabelDisplayToJson = case _ of
+  PLDBool b -> Json.fromBoolean b
+  PLDAuto -> Json.fromString "auto"
 
 labelToJson :: Label -> Json
 labelToJson = case _ of

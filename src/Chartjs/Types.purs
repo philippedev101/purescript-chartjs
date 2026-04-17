@@ -32,6 +32,7 @@ module Chartjs.Types
   , ScriptableContext
   , ScriptableTooltipContext
   , ScriptableScaleContext
+  , ScriptableScalePointLabelContext
   , Scriptable(..)
   , ScriptableIndexable(..)
   , scriptableValue
@@ -50,6 +51,7 @@ module Chartjs.Types
   , BarBorderRadius(..)
   , ArcBorderRadius(..)
   , InflateAmount(..)
+  , PointLabelDisplay(..)
   , Label(..)
   , TitleText(..)
   -- Color
@@ -598,6 +600,17 @@ type ScriptableScaleContext =
   , index :: Int
   }
 
+-- | Context passed by Chart.js to scriptable point-label option
+-- | functions on radial scales. Mirrors Chart.js's
+-- | `ScriptableScalePointLabelContext`. Has `label` (the point label
+-- | string) instead of `tick`.
+type ScriptableScalePointLabelContext =
+  { chart :: Foreign
+  , scale :: Foreign
+  , label :: Foreign
+  , index :: Int
+  }
+
 -- | A value that Chart.js accepts as either a static value or a
 -- | function computed from the resolution context. Chart.js calls
 -- | `Scriptable` functions once per affected element at draw time
@@ -829,6 +842,14 @@ data InflateAmount = IANumber Number | IAAuto
 derive instance Eq InflateAmount
 derive instance Generic InflateAmount _
 instance Show InflateAmount where show = genericShow
+
+-- | Point label display mode: boolean or `'auto'` (show labels only
+-- | when associated data is visible). Chart.js default is `true`.
+data PointLabelDisplay = PLDBool Boolean | PLDAuto
+
+derive instance Eq PointLabelDisplay
+derive instance Generic PointLabelDisplay _
+instance Show PointLabelDisplay where show = genericShow
 
 -- | Multi-line label: single string or array of strings.
 data Label = SingleLine String | MultiLine (Array String)
@@ -1111,8 +1132,8 @@ type ScaleTitleConfig =
   { display :: Maybe Boolean
   , align :: Maybe TextAlign
   , text :: Maybe TitleText
-  , color :: Maybe String
-  , font :: Maybe Font
+  , color :: Maybe Color          -- #42: String → Color
+  , font :: Maybe (Scriptable Font) -- #44: Font → Scriptable Font
   , padding :: Maybe Padding
   }
 
@@ -1120,7 +1141,7 @@ type ScaleTitleConfig =
 type TicksConfig =
   { display :: Maybe Boolean
   , color :: Maybe (ScriptableIndexable Color) -- #36: String → ScriptableIndexable Color
-  , font :: Maybe Font
+  , font :: Maybe (Scriptable Font)           -- #44: Font → Scriptable Font
   , padding :: Maybe Number
   -- Cartesian
   , align :: Maybe TextAlign
@@ -1177,7 +1198,7 @@ type GridConfig =
 -- | #36: `dash`, `dashOffset` are now `Scriptable`.
 type ScaleBorderConfig =
   { display :: Maybe Boolean
-  , color :: Maybe String
+  , color :: Maybe Color             -- String → Color
   , width :: Maybe Number
   , dash :: Maybe (Scriptable (Array Number))
   , dashOffset :: Maybe (Scriptable Number)
@@ -1197,24 +1218,27 @@ type TimeConfig =
   }
 
 -- | Radial scale angle line configuration.
+-- | #40: color, lineWidth, borderDash, borderDashOffset now Scriptable.
 type AngleLinesConfig =
   { display :: Maybe Boolean
-  , color :: Maybe String
-  , lineWidth :: Maybe Number
-  , borderDash :: Maybe (Array Number)
-  , borderDashOffset :: Maybe Number
+  , color :: Maybe (Scriptable Color)
+  , lineWidth :: Maybe (Scriptable Number)
+  , borderDash :: Maybe (Scriptable (Array Number))
+  , borderDashOffset :: Maybe (Scriptable Number)
   }
 
 -- | Radial scale point label configuration.
+-- | #41: color, backdropColor, borderRadius now Scriptable; font Scriptable (#44).
+-- | #45: display accepts PointLabelDisplay (boolean or 'auto').
 type PointLabelsConfig =
-  { display :: Maybe Boolean
-  , color :: Maybe String
-  , font :: Maybe Font
+  { display :: Maybe PointLabelDisplay    -- #45: Boolean → PointLabelDisplay
+  , color :: Maybe (Scriptable Color)     -- #41: String → Scriptable Color
+  , font :: Maybe (Scriptable Font)       -- #44: Font → Scriptable Font
   , padding :: Maybe Number
   , centerPointLabels :: Maybe Boolean
-  , backdropColor :: Maybe String
+  , backdropColor :: Maybe (Scriptable Color) -- #41: String → Scriptable Color
   , backdropPadding :: Maybe Number
-  , borderRadius :: Maybe Number
+  , borderRadius :: Maybe (Scriptable Number) -- #41: Number → Scriptable Number
   }
 
 -- | Full scale axis configuration.
@@ -1254,7 +1278,7 @@ type ScaleConfig =
   , adapters :: Maybe { date :: Maybe Foreign }
   -- Misc
   , alignToPixels :: Maybe Boolean
-  , backgroundColor :: Maybe String
+  , backgroundColor :: Maybe Color   -- String → Color
   }
 
 -- ============================================================================
@@ -1265,8 +1289,8 @@ type ScaleConfig =
 type TitleConfig =
   { display :: Maybe Boolean
   , text :: Maybe TitleText
-  , color :: Maybe String
-  , font :: Maybe Font
+  , color :: Maybe Color            -- #42: String → Color
+  , font :: Maybe (Scriptable Font) -- #44: Font → Scriptable Font
   , padding :: Maybe Padding
   , align :: Maybe TextAlign
   , position :: Maybe Position
@@ -1277,8 +1301,8 @@ type TitleConfig =
 type LegendLabelsConfig =
   { boxWidth :: Maybe Number
   , boxHeight :: Maybe Number
-  , color :: Maybe String
-  , font :: Maybe Font
+  , color :: Maybe Color            -- #42: String → Color
+  , font :: Maybe (Scriptable Font) -- #44: Font → Scriptable Font
   , padding :: Maybe Number
   , pointStyle :: Maybe PointStyle
   , textAlign :: Maybe TextAlign
@@ -1292,8 +1316,8 @@ type LegendLabelsConfig =
 type LegendTitleConfig =
   { display :: Maybe Boolean
   , text :: Maybe String
-  , color :: Maybe String
-  , font :: Maybe Font
+  , color :: Maybe Color            -- #42: String → Color
+  , font :: Maybe (Scriptable Font) -- #44: Font → Scriptable Font
   , padding :: Maybe Padding
   }
 
@@ -1528,7 +1552,8 @@ type LayoutConfig =
 -- ============================================================================
 
 -- | Default styling for point elements.
--- | #37: all fields now `ScriptableIndexable` per Chart.js `ScriptableAndArrayOptions`.
+-- | All fields `ScriptableIndexable` per Chart.js `ScriptableAndArrayOptions`.
+-- | #43: added hoverBackgroundColor, hoverBorderColor, drawActiveElementsOnTop.
 type PointElementConfig =
   { radius :: Maybe (ScriptableIndexable Number)
   , pointStyle :: Maybe (ScriptableIndexable PointStyle)
@@ -1539,10 +1564,14 @@ type PointElementConfig =
   , hitRadius :: Maybe (ScriptableIndexable Number)
   , hoverRadius :: Maybe (ScriptableIndexable Number)
   , hoverBorderWidth :: Maybe (ScriptableIndexable Number)
+  , hoverBackgroundColor :: Maybe (ScriptableIndexable Color)  -- #43
+  , hoverBorderColor :: Maybe (ScriptableIndexable Color)      -- #43
+  , drawActiveElementsOnTop :: Maybe (ScriptableIndexable Boolean) -- #43
   }
 
 -- | Default styling for line elements.
--- | #37: all fields now `ScriptableIndexable`.
+-- | All fields `ScriptableIndexable`.
+-- | #43: added hover fields, spanGaps, segment.
 type LineElementConfig =
   { tension :: Maybe (ScriptableIndexable Number)
   , backgroundColor :: Maybe (ScriptableIndexable Color)
@@ -1556,25 +1585,38 @@ type LineElementConfig =
   , cubicInterpolationMode :: Maybe (ScriptableIndexable CubicInterpolationMode)
   , fill :: Maybe (ScriptableIndexable Fill)
   , stepped :: Maybe (ScriptableIndexable Stepped)
+  , hoverBackgroundColor :: Maybe (ScriptableIndexable Color)  -- #43
+  , hoverBorderColor :: Maybe (ScriptableIndexable Color)      -- #43
+  , hoverBorderWidth :: Maybe (ScriptableIndexable Number)     -- #43
+  , hoverBorderCapStyle :: Maybe (ScriptableIndexable CapStyle) -- #43
+  , hoverBorderDash :: Maybe (ScriptableIndexable (Array Number)) -- #43
+  , hoverBorderDashOffset :: Maybe (ScriptableIndexable Number) -- #43
+  , hoverBorderJoinStyle :: Maybe (ScriptableIndexable JoinStyle) -- #43
+  , spanGaps :: Maybe (ScriptableIndexable SpanGaps)           -- #43
+  , segment :: Maybe Foreign                                   -- #43: same as Dataset segment
   }
 
 -- | Default styling for bar elements.
--- | #37: all fields now `ScriptableIndexable`; `borderWidth` widened to
--- | `BarBorderWidth`, `borderRadius` widened to `BarBorderRadius` to
--- | match Chart.js TS union types.
+-- | All fields `ScriptableIndexable`.
+-- | #43: added base, hover fields.
 type BarElementConfig =
   { backgroundColor :: Maybe (ScriptableIndexable Color)
   , borderWidth :: Maybe (ScriptableIndexable BarBorderWidth)
   , borderColor :: Maybe (ScriptableIndexable Color)
   , borderSkipped :: Maybe (ScriptableIndexable BorderSkipped)
   , borderRadius :: Maybe (ScriptableIndexable BarBorderRadius)
-  , inflateAmount :: Maybe (ScriptableIndexable InflateAmount) -- #38: Number → InflateAmount
+  , inflateAmount :: Maybe (ScriptableIndexable InflateAmount)
   , pointStyle :: Maybe (ScriptableIndexable PointStyle)
+  , base :: Maybe (ScriptableIndexable Number)                 -- #43
+  , hoverBackgroundColor :: Maybe (ScriptableIndexable Color)  -- #43
+  , hoverBorderColor :: Maybe (ScriptableIndexable Color)      -- #43
+  , hoverBorderWidth :: Maybe (ScriptableIndexable Number)     -- #43
+  , hoverBorderRadius :: Maybe (ScriptableIndexable BarBorderRadius) -- #43
   }
 
 -- | Default styling for arc elements (pie, doughnut, polar area).
--- | #37: all fields now `ScriptableIndexable`; `borderRadius` widened
--- | to `ArcBorderRadius` to match Chart.js TS union type.
+-- | All fields `ScriptableIndexable`.
+-- | #43: added hover fields, spacingMode.
 type ArcElementConfig =
   { backgroundColor :: Maybe (ScriptableIndexable Color)
   , borderColor :: Maybe (ScriptableIndexable Color)
@@ -1589,6 +1631,13 @@ type ArcElementConfig =
   , spacing :: Maybe (ScriptableIndexable Number)
   , offset :: Maybe (ScriptableIndexable Number)
   , selfJoin :: Maybe (ScriptableIndexable Boolean) -- default true; false prevents 100%-arc visual join
+  , hoverBackgroundColor :: Maybe (ScriptableIndexable Color)  -- #43
+  , hoverBorderColor :: Maybe (ScriptableIndexable Color)      -- #43
+  , hoverBorderWidth :: Maybe (ScriptableIndexable Number)     -- #43
+  , hoverBorderDash :: Maybe (ScriptableIndexable (Array Number)) -- #43
+  , hoverBorderDashOffset :: Maybe (ScriptableIndexable Number) -- #43
+  , hoverOffset :: Maybe (ScriptableIndexable Number)          -- #43
+  , spacingMode :: Maybe (ScriptableIndexable String)           -- #43: "proportional" | "angular" | "parallel"
   }
 
 -- | Default element styling overrides.
@@ -2119,6 +2168,9 @@ defaultPointElementConfig =
   , hitRadius: Nothing
   , hoverRadius: Nothing
   , hoverBorderWidth: Nothing
+  , hoverBackgroundColor: Nothing
+  , hoverBorderColor: Nothing
+  , drawActiveElementsOnTop: Nothing
   }
 
 -- | All optional fields set to `Nothing`.
@@ -2136,6 +2188,15 @@ defaultLineElementConfig =
   , cubicInterpolationMode: Nothing
   , fill: Nothing
   , stepped: Nothing
+  , hoverBackgroundColor: Nothing
+  , hoverBorderColor: Nothing
+  , hoverBorderWidth: Nothing
+  , hoverBorderCapStyle: Nothing
+  , hoverBorderDash: Nothing
+  , hoverBorderDashOffset: Nothing
+  , hoverBorderJoinStyle: Nothing
+  , spanGaps: Nothing
+  , segment: Nothing
   }
 
 -- | All optional fields set to `Nothing`.
@@ -2148,6 +2209,11 @@ defaultBarElementConfig =
   , borderRadius: Nothing
   , inflateAmount: Nothing
   , pointStyle: Nothing
+  , base: Nothing
+  , hoverBackgroundColor: Nothing
+  , hoverBorderColor: Nothing
+  , hoverBorderWidth: Nothing
+  , hoverBorderRadius: Nothing
   }
 
 -- | All optional fields set to `Nothing`.
@@ -2166,6 +2232,13 @@ defaultArcElementConfig =
   , spacing: Nothing
   , offset: Nothing
   , selfJoin: Nothing
+  , hoverBackgroundColor: Nothing
+  , hoverBorderColor: Nothing
+  , hoverBorderWidth: Nothing
+  , hoverBorderDash: Nothing
+  , hoverBorderDashOffset: Nothing
+  , hoverOffset: Nothing
+  , spacingMode: Nothing
   }
 
 -- | All optional fields set to `Nothing`.

@@ -8,7 +8,7 @@ import Chartjs.Colors (extractDatasetOverlays, extractDatasetsDefaultsOverlay, p
 import Chartjs.Config (toChartJsConfig)
 import Chartjs.FFI (ChartInstance, chartRegister, chartRegistry, chartUnregister, clearChart, getActiveElements, getChartByCanvasId, getChartByElement, getChartContext, getDataVisibility, getDatasetMeta, getElementsAtEventForMode, getSortedVisibleDatasetMetas, interactionOptionsToForeign, isPluginEnabled, isPointInArea, notifyPlugins, renderChart, resetChart, resizeChart, setActiveElements, toggleDataVisibility)
 import Chartjs.Scriptable (hasScriptable, hasScriptableIndexable, scriptableIndexableToForeign, scriptableToForeign)
-import Chartjs.Types (AnimationPropertySetting(..), AnimationSetting(..), AnimationType(..), AnimationValue(..), ArcBorderRadius(..), Axis(..), BarBorderRadius(..), BarBorderWidth(..), BarThickness(..), BorderAlign(..), BorderSkipped(..), CanvasGradient, CapStyle(..), ChartConfig, ChartType(..), Clip(..), Color(..), CubicInterpolationMode(..), Cutout(..), DataPoint(..), Easing(..), Fill(..), FontWeight(..), InflateAmount(..), Indexable(..), InteractionItem, InteractionMode(..), InteractionOptions, IsoWeekday(..), JoinStyle(..), Label(..), LineHeight(..), Padding(..), PointStyle(..), Position(..), ScaleMinMax(..), ScaleType(..), Scriptable(..), ScriptableContext, ScriptableIndexable(..), SpanGaps(..), Stacked(..), Stepped(..), TextAlign(..), TitleText(..), chartTypeToString, css, defaultAnimationConfig, defaultAnimationPropertyConfig, defaultArcElementConfig, defaultBarElementConfig, defaultColorsPluginOptions, defaultConfig, defaultDataset, defaultDatasetDefaults, defaultDatasetsDefaults, defaultElementsConfig, defaultFont, defaultLineElementConfig, defaultGridConfig, defaultInteractionConfig, defaultInteractionOptions, defaultLegendConfig, defaultLegendLabelsConfig, defaultOptions, defaultParsingConfig, defaultPluginsConfig, defaultPointElementConfig, defaultPointLabelsConfig, defaultScaleBorderConfig, defaultScaleConfig, defaultScaleTitleConfig, defaultTicksConfig, defaultTimeConfig, defaultTitleConfig, defaultTooltipConfig, defaultTransitionConfig, fromBubble, fromFloatingBar, fromNumbers, fromXY, fromXYString, perItem, pointStyleToString, psImage, scriptableFn, scriptableValue, siArray, siFn, siValue, single)
+import Chartjs.Types (AnimationPropertySetting(..), AnimationSetting(..), AnimationType(..), AnimationValue(..), ArcBorderRadius(..), Axis(..), BarBorderRadius(..), BarBorderWidth(..), BarThickness(..), BorderAlign(..), BorderSkipped(..), CanvasGradient, CapStyle(..), ChartConfig, ChartType(..), Clip(..), Color(..), CubicInterpolationMode(..), Cutout(..), DataPoint(..), Easing(..), Fill(..), FontWeight(..), InflateAmount(..), PointLabelDisplay(..), Indexable(..), InteractionItem, InteractionMode(..), InteractionOptions, IsoWeekday(..), JoinStyle(..), Label(..), LineHeight(..), Padding(..), PointStyle(..), Position(..), ScaleMinMax(..), ScaleType(..), Scriptable(..), ScriptableContext, ScriptableIndexable(..), SpanGaps(..), Stacked(..), Stepped(..), TextAlign(..), TitleText(..), chartTypeToString, css, defaultAngleLinesConfig, defaultAnimationConfig, defaultAnimationPropertyConfig, defaultArcElementConfig, defaultBarElementConfig, defaultColorsPluginOptions, defaultConfig, defaultDataset, defaultDatasetDefaults, defaultDatasetsDefaults, defaultElementsConfig, defaultFont, defaultLineElementConfig, defaultGridConfig, defaultInteractionConfig, defaultInteractionOptions, defaultLegendConfig, defaultLegendLabelsConfig, defaultLegendTitleConfig, defaultOptions, defaultParsingConfig, defaultPluginsConfig, defaultPointElementConfig, defaultPointLabelsConfig, defaultScaleBorderConfig, defaultScaleConfig, defaultScaleTitleConfig, defaultTicksConfig, defaultTimeConfig, defaultTitleConfig, defaultTooltipConfig, defaultTransitionConfig, fromBubble, fromFloatingBar, fromNumbers, fromXY, fromXYString, perItem, pointStyleToString, psImage, scriptableFn, scriptableValue, siArray, siFn, siValue, single)
 import Data.Argonaut.Core (Json)
 import Data.Argonaut.Core as Json
 import Data.Array as Array
@@ -84,6 +84,7 @@ runTests = do
   testTooltipScriptableFields
   testScaleScriptableFields
   testElementScriptableFields
+  testPhase8Gaps
 
 testChartTypeToString :: Effect Unit
 testChartTypeToString = do
@@ -1312,9 +1313,9 @@ testScaleConfigCompleteness = do
 
   -- PointLabelsConfig: backdropColor, backdropPadding, borderRadius
   let pl1 = defaultPointLabelsConfig
-        { backdropColor = Just "rgba(255,255,255,0.75)"
+        { backdropColor = Just (SVal (css "rgba(255,255,255,0.75)"))
         , backdropPadding = Just 4.0
-        , borderRadius = Just 3.0
+        , borderRadius = Just (SVal 3.0)
         }
   let s4 = defaultScaleConfig { pointLabels = Just pl1 }
   let cfg4 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "r" s4] } }
@@ -1351,9 +1352,9 @@ testScaleConfigCompleteness = do
   assertTrue' "defaultTicksConfig.format is Nothing" (isNothing defaultTicksConfig.format)
   assertEqual { actual: defaultTimeConfig.displayFormats, expected: Nothing }
   assertEqual { actual: defaultTimeConfig.offsetAfterAutoskip, expected: Nothing }
-  assertEqual { actual: defaultPointLabelsConfig.backdropColor, expected: Nothing }
+  assertTrue' "defaultPointLabelsConfig.backdropColor" (isNothing defaultPointLabelsConfig.backdropColor)
   assertEqual { actual: defaultPointLabelsConfig.backdropPadding, expected: Nothing }
-  assertEqual { actual: defaultPointLabelsConfig.borderRadius, expected: Nothing }
+  assertTrue' "defaultPointLabelsConfig.borderRadius" (isNothing defaultPointLabelsConfig.borderRadius)
   assertEqual { actual: defaultScaleConfig.clip, expected: Nothing }
   assertEqual { actual: defaultScaleConfig.stack, expected: Nothing }
   assertEqual { actual: defaultScaleConfig.stackWeight, expected: Nothing }
@@ -4483,7 +4484,7 @@ testScaleScriptableFields = do
         { dash = Just (SVal [5.0, 10.0])
         , dashOffset = Just (SVal 2.0)
         -- non-scriptable fields
-        , color = Just "#000"
+        , color = Just (css "#000")
         , width = Just 1.0
         }
   let s5 = defaultScaleConfig { border = Just border1 }
@@ -4937,6 +4938,259 @@ testElementScriptableFields = do
   assertTrue' "arc.spacing" (isNothing defaultArcElementConfig.spacing)
   assertTrue' "arc.offset" (isNothing defaultArcElementConfig.offset)
   assertTrue' "arc.selfJoin" (isNothing defaultArcElementConfig.selfJoin)
+
+-- ============================================================================
+-- #40-#45: Phase 8 remaining parity gaps
+-- ============================================================================
+
+testPhase8Gaps :: Effect Unit
+testPhase8Gaps = do
+  -- #40: AngleLinesConfig scriptable fields
+  let al1 = defaultAngleLinesConfig
+        { color = Just (SVal (css "#aaa"))
+        , lineWidth = Just (SVal 2.0)
+        , borderDash = Just (SVal [5.0, 5.0])
+        , borderDashOffset = Just (SVal 1.0)
+        }
+  let s1 = defaultScaleConfig { angleLines = Just al1 }
+  let cfg1 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "r" s1] } }
+  case Json.toObject (toChartJsConfig cfg1) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject >>= Object.lookup "r" >>= Json.toObject
+       >>= Object.lookup "angleLines" >>= Json.toObject of
+    Nothing -> assertTrue' "angleLines SVal config" false
+    Just a -> do
+      assertEqual { actual: Object.lookup "color" a >>= Json.toString, expected: Just "#aaa" }
+      assertEqual { actual: Object.lookup "lineWidth" a >>= Json.toNumber, expected: Just 2.0 }
+      case Object.lookup "borderDash" a >>= Json.toArray of
+        Nothing -> assertTrue' "should have angleLines borderDash" false
+        Just arr -> assertEqual { actual: map Json.toNumber arr, expected: [Just 5.0, Just 5.0] }
+      assertEqual { actual: Object.lookup "borderDashOffset" a >>= Json.toNumber, expected: Just 1.0 }
+
+  -- #40: SFn → null
+  let al2 = defaultAngleLinesConfig { color = Just (SFn (\_ -> css "x")) }
+  let s2 = defaultScaleConfig { angleLines = Just al2 }
+  let cfg2 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "r" s2] } }
+  case Json.toObject (toChartJsConfig cfg2) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject >>= Object.lookup "r" >>= Json.toObject
+       >>= Object.lookup "angleLines" >>= Json.toObject of
+    Nothing -> assertTrue' "angleLines SFn config" false
+    Just a ->
+      case Object.lookup "color" a of
+        Just v -> assertTrue' "SFn angleLines color null" (Json.isNull v)
+        Nothing -> assertTrue' "angleLines color key" false
+
+  -- #41: PointLabelsConfig scriptable fields + #45 display auto
+  let pl1 = defaultPointLabelsConfig
+        { display = Just (PLDBool true)
+        , color = Just (SVal (css "#111"))
+        , backdropColor = Just (SVal (css "#222"))
+        , borderRadius = Just (SVal 4.0)
+        , font = Just (SVal (defaultFont { size = Just 14.0 }))
+        }
+  let s3 = defaultScaleConfig { pointLabels = Just pl1 }
+  let cfg3 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "r" s3] } }
+  case Json.toObject (toChartJsConfig cfg3) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject >>= Object.lookup "r" >>= Json.toObject
+       >>= Object.lookup "pointLabels" >>= Json.toObject of
+    Nothing -> assertTrue' "pointLabels SVal config" false
+    Just p -> do
+      assertEqual { actual: Object.lookup "display" p >>= Json.toBoolean, expected: Just true }
+      assertEqual { actual: Object.lookup "color" p >>= Json.toString, expected: Just "#111" }
+      assertEqual { actual: Object.lookup "backdropColor" p >>= Json.toString, expected: Just "#222" }
+      assertEqual { actual: Object.lookup "borderRadius" p >>= Json.toNumber, expected: Just 4.0 }
+      assertTrue' "font present" (isJust (Object.lookup "font" p))
+
+  -- #45: PLDAuto
+  let pl2 = defaultPointLabelsConfig { display = Just PLDAuto }
+  let s4 = defaultScaleConfig { pointLabels = Just pl2 }
+  let cfg4 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "r" s4] } }
+  case Json.toObject (toChartJsConfig cfg4) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject >>= Object.lookup "r" >>= Json.toObject
+       >>= Object.lookup "pointLabels" >>= Json.toObject of
+    Nothing -> assertTrue' "pointLabels auto config" false
+    Just p -> assertEqual { actual: Object.lookup "display" p >>= Json.toString, expected: Just "auto" }
+
+  -- #42: Color corrections on TitleConfig, LegendLabelsConfig, LegendTitleConfig
+  let cfg5 = defaultConfig
+        { options = defaultOptions
+            { plugins = Just (defaultPluginsConfig
+                { title = Just (defaultTitleConfig { color = Just (css "#t1") })
+                , legend = Just (defaultLegendConfig
+                    { labels = Just (defaultLegendLabelsConfig { color = Just (css "#l1") })
+                    , title = Just (defaultLegendTitleConfig { color = Just (css "#lt1") })
+                    })
+                })
+            }
+        }
+  case Json.toObject (toChartJsConfig cfg5) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "plugins" >>= Json.toObject of
+    Nothing -> assertTrue' "plugins present" false
+    Just plugins -> do
+      case Object.lookup "title" plugins >>= Json.toObject of
+        Nothing -> assertTrue' "title present" false
+        Just t -> assertEqual { actual: Object.lookup "color" t >>= Json.toString, expected: Just "#t1" }
+      case Object.lookup "legend" plugins >>= Json.toObject of
+        Nothing -> assertTrue' "legend present" false
+        Just l -> do
+          case Object.lookup "labels" l >>= Json.toObject of
+            Nothing -> assertTrue' "legend.labels present" false
+            Just ll -> assertEqual { actual: Object.lookup "color" ll >>= Json.toString, expected: Just "#l1" }
+          case Object.lookup "title" l >>= Json.toObject of
+            Nothing -> assertTrue' "legend.title present" false
+            Just lt -> assertEqual { actual: Object.lookup "color" lt >>= Json.toString, expected: Just "#lt1" }
+
+  -- #42: ScaleTitleConfig color
+  let st1 = defaultScaleTitleConfig { color = Just (css "#st1") }
+  let s5 = defaultScaleConfig { title = Just st1 }
+  let cfg6 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "x" s5] } }
+  case Json.toObject (toChartJsConfig cfg6) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject >>= Object.lookup "x" >>= Json.toObject
+       >>= Object.lookup "title" >>= Json.toObject of
+    Nothing -> assertTrue' "scaleTitle present" false
+    Just st -> assertEqual { actual: Object.lookup "color" st >>= Json.toString, expected: Just "#st1" }
+
+  -- ScaleBorderConfig.color and ScaleConfig.backgroundColor (String → Color)
+  let s5b = defaultScaleConfig
+        { border = Just (defaultScaleBorderConfig { color = Just (css "#bc1") })
+        , backgroundColor = Just (css "#sbg")
+        }
+  let cfg6b = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "x" s5b] } }
+  case Json.toObject (toChartJsConfig cfg6b) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject >>= Object.lookup "x" >>= Json.toObject of
+    Nothing -> assertTrue' "scale color config" false
+    Just sc -> do
+      case Object.lookup "border" sc >>= Json.toObject of
+        Nothing -> assertTrue' "border present" false
+        Just b -> assertEqual { actual: Object.lookup "color" b >>= Json.toString, expected: Just "#bc1" }
+      assertEqual { actual: Object.lookup "backgroundColor" sc >>= Json.toString, expected: Just "#sbg" }
+
+  -- #44: Scriptable font on ticks (SFn → null)
+  let ticks1 = defaultTicksConfig { font = Just (SFn (\_ -> defaultFont { size = Just 16.0 })) }
+  let s6 = defaultScaleConfig { ticks = Just ticks1 }
+  let cfg7 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "x" s6] } }
+  case Json.toObject (toChartJsConfig cfg7) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject >>= Object.lookup "x" >>= Json.toObject
+       >>= Object.lookup "ticks" >>= Json.toObject of
+    Nothing -> assertTrue' "ticks font config" false
+    Just t ->
+      case Object.lookup "font" t of
+        Just v -> assertTrue' "SFn ticks font null" (Json.isNull v)
+        Nothing -> assertTrue' "ticks font key" false
+
+  -- #44: Scriptable font on title (SVal round-trip)
+  let cfg8 = defaultConfig
+        { options = defaultOptions
+            { plugins = Just (defaultPluginsConfig
+                { title = Just (defaultTitleConfig
+                    { font = Just (SVal (defaultFont { size = Just 20.0 })) })
+                })
+            }
+        }
+  case Json.toObject (toChartJsConfig cfg8) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "plugins" >>= Json.toObject
+       >>= Object.lookup "title" >>= Json.toObject
+       >>= Object.lookup "font" >>= Json.toObject of
+    Nothing -> assertTrue' "title font SVal" false
+    Just f -> assertEqual { actual: Object.lookup "size" f >>= Json.toNumber, expected: Just 20.0 }
+
+  -- #43: New element hover fields (spot-check)
+  let ptHover = defaultPointElementConfig
+        { hoverBackgroundColor = siValue (css "#h1")
+        , hoverBorderColor = siValue (css "#h2")
+        , drawActiveElementsOnTop = siValue false
+        }
+  let cfg9 = defaultConfig { options = defaultOptions { elements = Just (defaultElementsConfig { point = Just ptHover }) } }
+  case Json.toObject (toChartJsConfig cfg9) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "point" >>= Json.toObject of
+    Nothing -> assertTrue' "point hover config" false
+    Just p -> do
+      assertEqual { actual: Object.lookup "hoverBackgroundColor" p >>= Json.toString, expected: Just "#h1" }
+      assertEqual { actual: Object.lookup "hoverBorderColor" p >>= Json.toString, expected: Just "#h2" }
+      assertEqual { actual: Object.lookup "drawActiveElementsOnTop" p >>= Json.toBoolean, expected: Just false }
+
+  let barHover = defaultBarElementConfig
+        { base = siValue 10.0
+        , hoverBackgroundColor = siValue (css "#bh")
+        , hoverBorderRadius = siValue (BarBorderRadiusUniform 2.0)
+        }
+  let cfg10 = defaultConfig { options = defaultOptions { elements = Just (defaultElementsConfig { bar = Just barHover }) } }
+  case Json.toObject (toChartJsConfig cfg10) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "bar" >>= Json.toObject of
+    Nothing -> assertTrue' "bar hover config" false
+    Just b -> do
+      assertEqual { actual: Object.lookup "base" b >>= Json.toNumber, expected: Just 10.0 }
+      assertEqual { actual: Object.lookup "hoverBackgroundColor" b >>= Json.toString, expected: Just "#bh" }
+      assertEqual { actual: Object.lookup "hoverBorderRadius" b >>= Json.toNumber, expected: Just 2.0 }
+
+  let arcHover = defaultArcElementConfig
+        { hoverOffset = siValue 5.0
+        , hoverBorderDash = siValue [3.0, 3.0]
+        , spacingMode = siValue "angular"
+        }
+  let cfg11 = defaultConfig { options = defaultOptions { elements = Just (defaultElementsConfig { arc = Just arcHover }) } }
+  case Json.toObject (toChartJsConfig cfg11) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "arc" >>= Json.toObject of
+    Nothing -> assertTrue' "arc hover config" false
+    Just a -> do
+      assertEqual { actual: Object.lookup "hoverOffset" a >>= Json.toNumber, expected: Just 5.0 }
+      case Object.lookup "hoverBorderDash" a >>= Json.toArray of
+        Nothing -> assertTrue' "should have hoverBorderDash" false
+        Just arr -> assertEqual { actual: map Json.toNumber arr, expected: [Just 3.0, Just 3.0] }
+      assertEqual { actual: Object.lookup "spacingMode" a >>= Json.toString, expected: Just "angular" }
+
+  -- #43: Line element hover fields spot-check
+  let lnHover = defaultLineElementConfig
+        { hoverBackgroundColor = siValue (css "#lh1")
+        , hoverBorderWidth = siValue 3.0
+        , hoverBorderCapStyle = siValue CapSquare
+        , hoverBorderJoinStyle = siValue JoinMiter
+        , spanGaps = siValue SpanGapsEnabled
+        }
+  let cfg12 = defaultConfig { options = defaultOptions { elements = Just (defaultElementsConfig { line = Just lnHover }) } }
+  case Json.toObject (toChartJsConfig cfg12) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "line" >>= Json.toObject of
+    Nothing -> assertTrue' "line hover config" false
+    Just l -> do
+      assertEqual { actual: Object.lookup "hoverBackgroundColor" l >>= Json.toString, expected: Just "#lh1" }
+      assertEqual { actual: Object.lookup "hoverBorderWidth" l >>= Json.toNumber, expected: Just 3.0 }
+      assertEqual { actual: Object.lookup "hoverBorderCapStyle" l >>= Json.toString, expected: Just "square" }
+      assertEqual { actual: Object.lookup "hoverBorderJoinStyle" l >>= Json.toString, expected: Just "miter" }
+      assertEqual { actual: Object.lookup "spanGaps" l >>= Json.toBoolean, expected: Just true }
+
+  -- Defaults: #40 AngleLinesConfig
+  assertTrue' "al.color" (isNothing defaultAngleLinesConfig.color)
+  assertTrue' "al.lineWidth" (isNothing defaultAngleLinesConfig.lineWidth)
+  assertTrue' "al.borderDash" (isNothing defaultAngleLinesConfig.borderDash)
+  assertTrue' "al.borderDashOffset" (isNothing defaultAngleLinesConfig.borderDashOffset)
+  -- Defaults: #41/#45 PointLabelsConfig
+  assertTrue' "pl.display" (isNothing defaultPointLabelsConfig.display)
+  assertTrue' "pl.color" (isNothing defaultPointLabelsConfig.color)
+  assertTrue' "pl.font" (isNothing defaultPointLabelsConfig.font)
+  -- Defaults: #42 color fields
+  assertTrue' "st.color" (isNothing defaultScaleTitleConfig.color)
+  assertTrue' "t.color" (isNothing defaultTitleConfig.color)
+  assertTrue' "ll.color" (isNothing defaultLegendLabelsConfig.color)
+  assertTrue' "lt.color" (isNothing defaultLegendTitleConfig.color)
+  -- Defaults: #44 font fields
+  assertTrue' "st.font" (isNothing defaultScaleTitleConfig.font)
+  assertTrue' "t.font" (isNothing defaultTitleConfig.font)
+  assertTrue' "ll.font" (isNothing defaultLegendLabelsConfig.font)
+  assertTrue' "lt.font" (isNothing defaultLegendTitleConfig.font)
+  assertTrue' "ticks.font" (isNothing defaultTicksConfig.font)
+  -- Defaults: #43 new element hover fields (representative)
+  assertTrue' "pt.hoverBgColor" (isNothing defaultPointElementConfig.hoverBackgroundColor)
+  assertTrue' "pt.drawActive" (isNothing defaultPointElementConfig.drawActiveElementsOnTop)
+  assertTrue' "ln.hoverBgColor" (isNothing defaultLineElementConfig.hoverBackgroundColor)
+  assertTrue' "ln.spanGaps" (isNothing defaultLineElementConfig.spanGaps)
+  assertTrue' "ln.segment" (isNothing defaultLineElementConfig.segment)
+  assertTrue' "br.base" (isNothing defaultBarElementConfig.base)
+  assertTrue' "br.hoverBorderRadius" (isNothing defaultBarElementConfig.hoverBorderRadius)
+  assertTrue' "arc.hoverOffset" (isNothing defaultArcElementConfig.hoverOffset)
+  assertTrue' "arc.spacingMode" (isNothing defaultArcElementConfig.spacingMode)
 
 -- ============================================================================
 -- Test Helpers
