@@ -31,6 +31,10 @@ module Chartjs.FFI
   , getChartByElement
   , getChartByCanvasId
   , chartRegistry
+  -- #39: remaining instance methods
+  , isPointInArea
+  , getChartContext
+  , notifyPlugins
   ) where
 
 import Prelude
@@ -87,6 +91,11 @@ foreign import chartRegistryImpl :: Effect Foreign
 
 foreign import createChartWithCallbacksImpl :: EffectFn3 HTMLElement Json Foreign ChartInstance
 foreign import updateChartWithCallbacksImpl :: EffectFn4 ChartInstance Json Foreign (Nullable String) Unit
+
+-- #39 — remaining instance methods
+foreign import isPointInAreaImpl :: EffectFn2 ChartInstance { x :: Number, y :: Number } Boolean
+foreign import getChartContextImpl :: EffectFn1 ChartInstance Foreign
+foreign import notifyPluginsImpl :: EffectFn3 ChartInstance String Foreign Boolean
 
 -- | Create a new Chart.js instance on a canvas element with a JSON config.
 createChart :: HTMLElement -> Json -> Effect ChartInstance
@@ -286,3 +295,27 @@ getChartByCanvasId canvasId = do
 -- | API docs directly.
 chartRegistry :: Effect Foreign
 chartRegistry = chartRegistryImpl
+
+-- | Check whether a pixel coordinate falls inside the chart area
+-- | (the plotting rectangle, excluding axes/legends/padding). Useful
+-- | for custom event handlers that need to distinguish clicks inside
+-- | the chart from clicks on surrounding chrome.
+isPointInArea :: ChartInstance -> { x :: Number, y :: Number } -> Effect Boolean
+isPointInArea = runEffectFn2 isPointInAreaImpl
+
+-- | Return the chart's context object — `{ chart, type }`. The
+-- | `chart` field is the Chart.js instance itself; `type` is a string
+-- | like `"chart"`. Primarily used inside custom plugins that need to
+-- | pass context down. Returned as `Foreign` because the shape is
+-- | self-referential.
+getChartContext :: ChartInstance -> Effect Foreign
+getChartContext = runEffectFn1 getChartContextImpl
+
+-- | Notify all registered plugins of a lifecycle hook. `hook` is the
+-- | event name (e.g. `"beforeDraw"`, `"afterUpdate"`). `args` is an
+-- | arbitrary JS object passed to each plugin's handler — build via
+-- | `unsafeToForeign`. Returns `false` if any plugin returned `false`
+-- | to cancel the hook, `true` otherwise. Rarely needed outside
+-- | custom plugin authoring.
+notifyPlugins :: ChartInstance -> String -> Foreign -> Effect Boolean
+notifyPlugins = runEffectFn3 notifyPluginsImpl

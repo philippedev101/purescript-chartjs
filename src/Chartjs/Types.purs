@@ -30,6 +30,8 @@ module Chartjs.Types
   , ScaleMinMax(..)
   -- Scriptable Options (#20)
   , ScriptableContext
+  , ScriptableTooltipContext
+  , ScriptableScaleContext
   , Scriptable(..)
   , ScriptableIndexable(..)
   , scriptableValue
@@ -47,6 +49,7 @@ module Chartjs.Types
   , BarBorderWidth(..)
   , BarBorderRadius(..)
   , ArcBorderRadius(..)
+  , InflateAmount(..)
   , Label(..)
   , TitleText(..)
   -- Color
@@ -566,6 +569,35 @@ type ScriptableContext =
   , "type" :: String
   }
 
+-- | Context passed by Chart.js to scriptable tooltip option functions.
+-- | Mirrors Chart.js's `ScriptableTooltipContext<TType>`. Different
+-- | from dataset-level `ScriptableContext` — has `tooltip` and
+-- | `tooltipItems` instead of `dataIndex`, `dataset`, etc. Both
+-- | `tooltip` and `tooltipItems` are left as `Foreign` because their
+-- | shape is complex (the full `TooltipModel` / `TooltipItem` types).
+type ScriptableTooltipContext =
+  { chart :: Foreign
+  , tooltip :: Foreign
+  , tooltipItems :: Array Foreign
+  }
+
+-- | Context passed by Chart.js to scriptable scale/tick/grid option
+-- | functions. Mirrors Chart.js's `ScriptableScaleContext`. Different
+-- | from dataset-level `ScriptableContext` — has `scale` and `tick`
+-- | fields instead of `dataset`, `parsed`, etc. `chart` and `scale`
+-- | are left as `Foreign` because their shape is complex; `tick` is
+-- | also `Foreign` (wraps `{ value :: Number, label? :: String |
+-- | String[], major? :: Boolean }`) — consumers inspect via `Foreign`
+-- | operations. Note: the `Scriptable` / `ScriptableIndexable` ADTs
+-- | are parameterised on `ScriptableContext` in the type, but at
+-- | runtime Chart.js passes this context shape for scale options.
+type ScriptableScaleContext =
+  { chart :: Foreign
+  , scale :: Foreign
+  , tick :: Foreign
+  , index :: Int
+  }
+
 -- | A value that Chart.js accepts as either a static value or a
 -- | function computed from the resolution context. Chart.js calls
 -- | `Scriptable` functions once per affected element at draw time
@@ -790,6 +822,14 @@ derive instance Eq ArcBorderRadius
 derive instance Generic ArcBorderRadius _
 instance Show ArcBorderRadius where show = genericShow
 
+-- | Bar inflate amount: a pixel count or `'auto'` (0.33px when bars
+-- | are tightly packed, 0 otherwise). Chart.js default is `'auto'`.
+data InflateAmount = IANumber Number | IAAuto
+
+derive instance Eq InflateAmount
+derive instance Generic InflateAmount _
+instance Show InflateAmount where show = genericShow
+
 -- | Multi-line label: single string or array of strings.
 data Label = SingleLine String | MultiLine (Array String)
 
@@ -964,7 +1004,7 @@ type DatasetCommonRow r =
   , minBarLength :: Maybe Number
   , borderSkipped :: Maybe (ScriptableIndexable BorderSkipped)
   , borderRadius :: Maybe (ScriptableIndexable BarBorderRadius)
-  , inflateAmount :: Maybe (ScriptableIndexable Number)
+  , inflateAmount :: Maybe (ScriptableIndexable InflateAmount) -- #38: Number → InflateAmount
   , grouped :: Maybe Boolean
   , base :: Maybe (ScriptableIndexable Number)
   , skipNull :: Maybe Boolean
@@ -1079,7 +1119,7 @@ type ScaleTitleConfig =
 -- | Scale tick mark configuration.
 type TicksConfig =
   { display :: Maybe Boolean
-  , color :: Maybe String
+  , color :: Maybe (ScriptableIndexable Color) -- #36: String → ScriptableIndexable Color
   , font :: Maybe Font
   , padding :: Maybe Number
   -- Cartesian
@@ -1103,40 +1143,44 @@ type TicksConfig =
   , source :: Maybe String             -- "auto" | "data" | "labels"
   -- Major ticks
   , major :: Maybe { enabled :: Maybe Boolean }
-  -- Radial
-  , showLabelBackdrop :: Maybe Boolean
-  , backdropColor :: Maybe String
+  -- Radial (#36: showLabelBackdrop, backdropColor, textStrokeColor,
+  -- textStrokeWidth now scriptable)
+  , showLabelBackdrop :: Maybe (Scriptable Boolean)
+  , backdropColor :: Maybe (Scriptable Color)
   , backdropPadding :: Maybe Padding
   -- Appearance
-  , textStrokeColor :: Maybe String
-  , textStrokeWidth :: Maybe Number
+  , textStrokeColor :: Maybe (Scriptable Color)
+  , textStrokeWidth :: Maybe (Scriptable Number)
   , z :: Maybe Number
   }
 
 -- | Scale grid line configuration.
+-- | #36: `color`, `lineWidth`, `tickColor` are now `ScriptableIndexable`;
+-- | `tickBorderDash`, `tickBorderDashOffset` are now `Scriptable`.
 type GridConfig =
   { display :: Maybe Boolean
-  , color :: Maybe String
-  , lineWidth :: Maybe Number
+  , color :: Maybe (ScriptableIndexable Color)
+  , lineWidth :: Maybe (ScriptableIndexable Number)
   , drawOnChartArea :: Maybe Boolean
   , drawTicks :: Maybe Boolean
   , tickLength :: Maybe Number
-  , tickColor :: Maybe String
+  , tickColor :: Maybe (ScriptableIndexable Color)
   , tickWidth :: Maybe Number
-  , tickBorderDash :: Maybe (Array Number)
-  , tickBorderDashOffset :: Maybe Number
+  , tickBorderDash :: Maybe (Scriptable (Array Number))
+  , tickBorderDashOffset :: Maybe (Scriptable Number)
   , offset :: Maybe Boolean
   , circular :: Maybe Boolean
   , z :: Maybe Number
   }
 
 -- | Scale border line configuration.
+-- | #36: `dash`, `dashOffset` are now `Scriptable`.
 type ScaleBorderConfig =
   { display :: Maybe Boolean
   , color :: Maybe String
   , width :: Maybe Number
-  , dash :: Maybe (Array Number)
-  , dashOffset :: Maybe Number
+  , dash :: Maybe (Scriptable (Array Number))
+  , dashOffset :: Maybe (Scriptable Number)
   , z :: Maybe Number
   }
 
@@ -1268,48 +1312,51 @@ type LegendConfig =
   , title :: Maybe LegendTitleConfig
   }
 
--- | Tooltip plugin configuration.
+-- | Tooltip plugin configuration (#35: all fields except `mode`,
+-- | `intersect`, and `boxPadding` are `Scriptable<T, ScriptableTooltipContext>`
+-- | in Chart.js TS). Color fields widened from `String` to `Color` so
+-- | consumers can use gradients or patterns as tooltip colors.
 type TooltipConfig =
-  { enabled :: Maybe Boolean
+  { enabled :: Maybe (Scriptable Boolean)
   , mode :: Maybe InteractionMode
   , intersect :: Maybe Boolean
-  , position :: Maybe String         -- "average" | "nearest"
-  , backgroundColor :: Maybe String
-  , borderColor :: Maybe String
-  , borderWidth :: Maybe Number
-  , padding :: Maybe Padding
-  , cornerRadius :: Maybe Number
-  , caretSize :: Maybe Number
-  , caretPadding :: Maybe Number
+  , position :: Maybe (Scriptable String)         -- "average" | "nearest"
+  , backgroundColor :: Maybe (Scriptable Color)
+  , borderColor :: Maybe (Scriptable Color)
+  , borderWidth :: Maybe (Scriptable Number)
+  , padding :: Maybe (Scriptable Padding)
+  , cornerRadius :: Maybe (Scriptable Number)
+  , caretSize :: Maybe (Scriptable Number)
+  , caretPadding :: Maybe (Scriptable Number)
   -- Title
-  , titleColor :: Maybe String
-  , titleFont :: Maybe Font
-  , titleAlign :: Maybe TextAlign
-  , titleSpacing :: Maybe Number
-  , titleMarginBottom :: Maybe Number
+  , titleColor :: Maybe (Scriptable Color)
+  , titleFont :: Maybe (Scriptable Font)
+  , titleAlign :: Maybe (Scriptable TextAlign)
+  , titleSpacing :: Maybe (Scriptable Number)
+  , titleMarginBottom :: Maybe (Scriptable Number)
   -- Body
-  , bodyColor :: Maybe String
-  , bodyFont :: Maybe Font
-  , bodyAlign :: Maybe TextAlign
-  , bodySpacing :: Maybe Number
+  , bodyColor :: Maybe (Scriptable Color)
+  , bodyFont :: Maybe (Scriptable Font)
+  , bodyAlign :: Maybe (Scriptable TextAlign)
+  , bodySpacing :: Maybe (Scriptable Number)
   -- Footer
-  , footerColor :: Maybe String
-  , footerFont :: Maybe Font
-  , footerAlign :: Maybe TextAlign
-  , footerSpacing :: Maybe Number
-  , footerMarginTop :: Maybe Number
+  , footerColor :: Maybe (Scriptable Color)
+  , footerFont :: Maybe (Scriptable Font)
+  , footerAlign :: Maybe (Scriptable TextAlign)
+  , footerSpacing :: Maybe (Scriptable Number)
+  , footerMarginTop :: Maybe (Scriptable Number)
   -- Display
-  , displayColors :: Maybe Boolean
-  , multiKeyBackground :: Maybe String
-  , boxWidth :: Maybe Number
-  , boxHeight :: Maybe Number
+  , displayColors :: Maybe (Scriptable Boolean)
+  , multiKeyBackground :: Maybe (Scriptable Color)
+  , boxWidth :: Maybe (Scriptable Number)
+  , boxHeight :: Maybe (Scriptable Number)
   , boxPadding :: Maybe Number
-  , usePointStyle :: Maybe Boolean
+  , usePointStyle :: Maybe (Scriptable Boolean)
   -- Alignment
-  , xAlign :: Maybe String           -- "left" | "center" | "right"
-  , yAlign :: Maybe String           -- "top" | "center" | "bottom"
-  , rtl :: Maybe Boolean
-  , textDirection :: Maybe String
+  , xAlign :: Maybe (Scriptable String)           -- "left" | "center" | "right"
+  , yAlign :: Maybe (Scriptable String)           -- "top" | "center" | "bottom"
+  , rtl :: Maybe (Scriptable Boolean)
+  , textDirection :: Maybe (Scriptable String)
   }
 
 -- | Data decimation plugin configuration.
@@ -1468,10 +1515,12 @@ type InteractionItem =
 -- Layout
 -- ============================================================================
 
--- | Chart layout and padding configuration.
+-- | Chart layout configuration. `padding` is `Scriptable<Padding>` in
+-- | Chart.js TS — a scriptable function can compute padding based on
+-- | the chart context at render time.
 type LayoutConfig =
   { autoPadding :: Maybe Boolean
-  , padding :: Maybe Padding
+  , padding :: Maybe (Scriptable Padding)
   }
 
 -- ============================================================================
@@ -1479,60 +1528,67 @@ type LayoutConfig =
 -- ============================================================================
 
 -- | Default styling for point elements.
+-- | #37: all fields now `ScriptableIndexable` per Chart.js `ScriptableAndArrayOptions`.
 type PointElementConfig =
-  { radius :: Maybe Number
-  , pointStyle :: Maybe PointStyle
-  , rotation :: Maybe Number
-  , backgroundColor :: Maybe String
-  , borderWidth :: Maybe Number
-  , borderColor :: Maybe String
-  , hitRadius :: Maybe Number
-  , hoverRadius :: Maybe Number
-  , hoverBorderWidth :: Maybe Number
+  { radius :: Maybe (ScriptableIndexable Number)
+  , pointStyle :: Maybe (ScriptableIndexable PointStyle)
+  , rotation :: Maybe (ScriptableIndexable Number)
+  , backgroundColor :: Maybe (ScriptableIndexable Color)
+  , borderWidth :: Maybe (ScriptableIndexable Number)
+  , borderColor :: Maybe (ScriptableIndexable Color)
+  , hitRadius :: Maybe (ScriptableIndexable Number)
+  , hoverRadius :: Maybe (ScriptableIndexable Number)
+  , hoverBorderWidth :: Maybe (ScriptableIndexable Number)
   }
 
 -- | Default styling for line elements.
+-- | #37: all fields now `ScriptableIndexable`.
 type LineElementConfig =
-  { tension :: Maybe Number
-  , backgroundColor :: Maybe String
-  , borderWidth :: Maybe Number
-  , borderColor :: Maybe String
-  , borderCapStyle :: Maybe CapStyle
-  , borderDash :: Maybe (Array Number)
-  , borderDashOffset :: Maybe Number
-  , borderJoinStyle :: Maybe JoinStyle
-  , capBezierPoints :: Maybe Boolean
-  , cubicInterpolationMode :: Maybe CubicInterpolationMode
-  , fill :: Maybe Fill
-  , stepped :: Maybe Stepped
+  { tension :: Maybe (ScriptableIndexable Number)
+  , backgroundColor :: Maybe (ScriptableIndexable Color)
+  , borderWidth :: Maybe (ScriptableIndexable Number)
+  , borderColor :: Maybe (ScriptableIndexable Color)
+  , borderCapStyle :: Maybe (ScriptableIndexable CapStyle)
+  , borderDash :: Maybe (ScriptableIndexable (Array Number))
+  , borderDashOffset :: Maybe (ScriptableIndexable Number)
+  , borderJoinStyle :: Maybe (ScriptableIndexable JoinStyle)
+  , capBezierPoints :: Maybe (ScriptableIndexable Boolean)
+  , cubicInterpolationMode :: Maybe (ScriptableIndexable CubicInterpolationMode)
+  , fill :: Maybe (ScriptableIndexable Fill)
+  , stepped :: Maybe (ScriptableIndexable Stepped)
   }
 
 -- | Default styling for bar elements.
+-- | #37: all fields now `ScriptableIndexable`; `borderWidth` widened to
+-- | `BarBorderWidth`, `borderRadius` widened to `BarBorderRadius` to
+-- | match Chart.js TS union types.
 type BarElementConfig =
-  { backgroundColor :: Maybe String
-  , borderWidth :: Maybe Number
-  , borderColor :: Maybe String
-  , borderSkipped :: Maybe BorderSkipped
-  , borderRadius :: Maybe Number
-  , inflateAmount :: Maybe Number
-  , pointStyle :: Maybe PointStyle
+  { backgroundColor :: Maybe (ScriptableIndexable Color)
+  , borderWidth :: Maybe (ScriptableIndexable BarBorderWidth)
+  , borderColor :: Maybe (ScriptableIndexable Color)
+  , borderSkipped :: Maybe (ScriptableIndexable BorderSkipped)
+  , borderRadius :: Maybe (ScriptableIndexable BarBorderRadius)
+  , inflateAmount :: Maybe (ScriptableIndexable InflateAmount) -- #38: Number → InflateAmount
+  , pointStyle :: Maybe (ScriptableIndexable PointStyle)
   }
 
 -- | Default styling for arc elements (pie, doughnut, polar area).
+-- | #37: all fields now `ScriptableIndexable`; `borderRadius` widened
+-- | to `ArcBorderRadius` to match Chart.js TS union type.
 type ArcElementConfig =
-  { backgroundColor :: Maybe String
-  , borderColor :: Maybe String
-  , borderWidth :: Maybe Number
-  , borderAlign :: Maybe BorderAlign
-  , borderDash :: Maybe (Array Number)
-  , borderDashOffset :: Maybe Number
-  , borderJoinStyle :: Maybe JoinStyle
-  , borderRadius :: Maybe Number
-  , circular :: Maybe Boolean
-  , angle :: Maybe Number
-  , spacing :: Maybe Number
-  , offset :: Maybe Number
-  , selfJoin :: Maybe Boolean         -- default true; false prevents 100%-arc visual join
+  { backgroundColor :: Maybe (ScriptableIndexable Color)
+  , borderColor :: Maybe (ScriptableIndexable Color)
+  , borderWidth :: Maybe (ScriptableIndexable Number)
+  , borderAlign :: Maybe (ScriptableIndexable BorderAlign)
+  , borderDash :: Maybe (ScriptableIndexable (Array Number))
+  , borderDashOffset :: Maybe (ScriptableIndexable Number)
+  , borderJoinStyle :: Maybe (ScriptableIndexable JoinStyle)
+  , borderRadius :: Maybe (ScriptableIndexable ArcBorderRadius)
+  , circular :: Maybe (ScriptableIndexable Boolean)
+  , angle :: Maybe (ScriptableIndexable Number)
+  , spacing :: Maybe (ScriptableIndexable Number)
+  , offset :: Maybe (ScriptableIndexable Number)
+  , selfJoin :: Maybe (ScriptableIndexable Boolean) -- default true; false prevents 100%-arc visual join
   }
 
 -- | Default element styling overrides.
@@ -1556,13 +1612,15 @@ type ChartOptions =
   , locale :: Maybe String
   , indexAxis :: Maybe Axis
   , devicePixelRatio :: Maybe Number
-  -- Global defaults
-  , color :: Maybe String              -- global text/label color (default '#666')
-  , font :: Maybe Font                 -- global font defaults
-  , backgroundColor :: Maybe String    -- global background color
-  , borderColor :: Maybe String        -- global border color
-  , hoverBackgroundColor :: Maybe String
-  , hoverBorderColor :: Maybe String
+  -- Global defaults (#34: chart-level colors now scriptable, matching
+  -- CoreChartOptions in Chart.js TS. Uses ScriptableContext, same as
+  -- dataset-level scriptable fields.)
+  , color :: Maybe (Scriptable Color)                  -- global text/label color
+  , font :: Maybe Font                                 -- global font defaults
+  , backgroundColor :: Maybe (ScriptableIndexable Color)    -- global background color
+  , borderColor :: Maybe (ScriptableIndexable Color)        -- global border color
+  , hoverBackgroundColor :: Maybe (ScriptableIndexable Color)
+  , hoverBorderColor :: Maybe (ScriptableIndexable Color)
   -- Sub-configs
   , plugins :: Maybe PluginsConfig
   , scales :: Maybe (Object ScaleConfig)

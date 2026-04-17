@@ -19,7 +19,7 @@ module Chartjs.Colors
 import Prelude
 
 import Chartjs.Scriptable (hasScriptable, hasScriptableIndexable, scriptableIndexableToForeign, scriptableToForeign)
-import Chartjs.Types (BarBorderRadius(..), BarBorderWidth(..), BorderAlign, BorderSkipped(..), CanvasGradient, CanvasPattern, CapStyle, Color(..), CubicInterpolationMode, DatasetCommonRow, DatasetsDefaults, Fill(..), Indexable(..), JoinStyle, PointStyle(..), Scriptable, ScriptableIndexable(..), borderAlignToString, borderSkippedToString, capStyleToString, cubicInterpolationModeToString, joinStyleToString, pointStyleToString)
+import Chartjs.Types (BarBorderRadius(..), BarBorderWidth(..), BorderAlign, BorderSkipped(..), CanvasGradient, CanvasPattern, CapStyle, Color(..), CubicInterpolationMode, DatasetCommonRow, DatasetsDefaults, Fill(..), InflateAmount(..), Indexable(..), JoinStyle, PointStyle(..), Scriptable, ScriptableIndexable(..), borderAlignToString, borderSkippedToString, capStyleToString, cubicInterpolationModeToString, joinStyleToString, pointStyleToString)
 import Data.Int (toNumber)
 import Data.Array as Array
 import Data.Maybe (Maybe(..))
@@ -174,6 +174,11 @@ numberToForeign = unsafeToForeign
 booleanToForeign :: Boolean -> Foreign
 booleanToForeign = unsafeToForeign
 
+inflateAmountToForeign :: InflateAmount -> Foreign
+inflateAmountToForeign = case _ of
+  IANumber n -> unsafeToForeign n
+  IAAuto -> unsafeToForeign "auto"
+
 -- ============================================================================
 -- Dataset Overlay Extraction (colors, image point styles, scriptable fields)
 -- ============================================================================
@@ -255,7 +260,7 @@ extractDatasetOverlay ds =
       , extractSIField "hoverBorderJoinStyle" joinStyleToForeign ds.hoverBorderJoinStyle
       , extractSIField "borderRadius" barBorderRadiusToForeign ds.borderRadius
       , extractSIField "hoverBorderRadius" barBorderRadiusToForeign ds.hoverBorderRadius
-      , extractSIField "inflateAmount" numberToForeign ds.inflateAmount
+      , extractSIField "inflateAmount" inflateAmountToForeign ds.inflateAmount
       , extractSIField "base" numberToForeign ds.base
       , extractSIField "pointRadius" numberToForeign ds.pointRadius
       , extractSIField "pointBorderWidth" numberToForeign ds.pointBorderWidth

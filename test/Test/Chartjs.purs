@@ -6,9 +6,9 @@ import Chartjs (createChartAuto, updateChartAuto)
 import Chartjs.Callbacks (Callbacks, buildOverlays, defaultCallbacks, defaultTooltipCallbacks, defaultScaleLifecycleCallbacks, hasCallbacks, hasOverlays, simpleInput, callbacksToForeign)
 import Chartjs.Colors (extractDatasetOverlays, extractDatasetsDefaultsOverlay, pointStyleToForeign, indexablePointStyleToForeign, scriptableIndexableColorToForeign)
 import Chartjs.Config (toChartJsConfig)
-import Chartjs.FFI (ChartInstance, chartRegister, chartRegistry, chartUnregister, clearChart, getActiveElements, getChartByCanvasId, getChartByElement, getDataVisibility, getDatasetMeta, getElementsAtEventForMode, getSortedVisibleDatasetMetas, interactionOptionsToForeign, isPluginEnabled, renderChart, resetChart, resizeChart, setActiveElements, toggleDataVisibility)
+import Chartjs.FFI (ChartInstance, chartRegister, chartRegistry, chartUnregister, clearChart, getActiveElements, getChartByCanvasId, getChartByElement, getChartContext, getDataVisibility, getDatasetMeta, getElementsAtEventForMode, getSortedVisibleDatasetMetas, interactionOptionsToForeign, isPluginEnabled, isPointInArea, notifyPlugins, renderChart, resetChart, resizeChart, setActiveElements, toggleDataVisibility)
 import Chartjs.Scriptable (hasScriptable, hasScriptableIndexable, scriptableIndexableToForeign, scriptableToForeign)
-import Chartjs.Types (AnimationPropertySetting(..), AnimationSetting(..), AnimationType(..), AnimationValue(..), ArcBorderRadius(..), Axis(..), BarBorderRadius(..), BarBorderWidth(..), BarThickness(..), BorderAlign(..), BorderSkipped(..), CanvasGradient, CapStyle(..), ChartConfig, ChartType(..), Clip(..), Color(..), CubicInterpolationMode(..), Cutout(..), DataPoint(..), Easing(..), Fill(..), FontWeight(..), Indexable(..), InteractionItem, InteractionMode(..), InteractionOptions, IsoWeekday(..), JoinStyle(..), Label(..), LineHeight(..), PointStyle(..), Position(..), ScaleMinMax(..), ScaleType(..), Scriptable(..), ScriptableContext, ScriptableIndexable(..), SpanGaps(..), Stacked(..), Stepped(..), TitleText(..), chartTypeToString, css, defaultAnimationConfig, defaultAnimationPropertyConfig, defaultArcElementConfig, defaultBarElementConfig, defaultColorsPluginOptions, defaultConfig, defaultDataset, defaultDatasetDefaults, defaultDatasetsDefaults, defaultElementsConfig, defaultFont, defaultGridConfig, defaultInteractionConfig, defaultInteractionOptions, defaultLegendConfig, defaultLegendLabelsConfig, defaultOptions, defaultParsingConfig, defaultPluginsConfig, defaultPointElementConfig, defaultPointLabelsConfig, defaultScaleConfig, defaultScaleTitleConfig, defaultTicksConfig, defaultTimeConfig, defaultTitleConfig, defaultTransitionConfig, fromBubble, fromFloatingBar, fromNumbers, fromXY, fromXYString, perItem, pointStyleToString, psImage, scriptableFn, scriptableValue, siArray, siFn, siValue, single)
+import Chartjs.Types (AnimationPropertySetting(..), AnimationSetting(..), AnimationType(..), AnimationValue(..), ArcBorderRadius(..), Axis(..), BarBorderRadius(..), BarBorderWidth(..), BarThickness(..), BorderAlign(..), BorderSkipped(..), CanvasGradient, CapStyle(..), ChartConfig, ChartType(..), Clip(..), Color(..), CubicInterpolationMode(..), Cutout(..), DataPoint(..), Easing(..), Fill(..), FontWeight(..), InflateAmount(..), Indexable(..), InteractionItem, InteractionMode(..), InteractionOptions, IsoWeekday(..), JoinStyle(..), Label(..), LineHeight(..), Padding(..), PointStyle(..), Position(..), ScaleMinMax(..), ScaleType(..), Scriptable(..), ScriptableContext, ScriptableIndexable(..), SpanGaps(..), Stacked(..), Stepped(..), TextAlign(..), TitleText(..), chartTypeToString, css, defaultAnimationConfig, defaultAnimationPropertyConfig, defaultArcElementConfig, defaultBarElementConfig, defaultColorsPluginOptions, defaultConfig, defaultDataset, defaultDatasetDefaults, defaultDatasetsDefaults, defaultElementsConfig, defaultFont, defaultLineElementConfig, defaultGridConfig, defaultInteractionConfig, defaultInteractionOptions, defaultLegendConfig, defaultLegendLabelsConfig, defaultOptions, defaultParsingConfig, defaultPluginsConfig, defaultPointElementConfig, defaultPointLabelsConfig, defaultScaleBorderConfig, defaultScaleConfig, defaultScaleTitleConfig, defaultTicksConfig, defaultTimeConfig, defaultTitleConfig, defaultTooltipConfig, defaultTransitionConfig, fromBubble, fromFloatingBar, fromNumbers, fromXY, fromXYString, perItem, pointStyleToString, psImage, scriptableFn, scriptableValue, siArray, siFn, siValue, single)
 import Data.Argonaut.Core (Json)
 import Data.Argonaut.Core as Json
 import Data.Array as Array
@@ -80,6 +80,10 @@ runTests = do
   testScriptableRemainingProperties
   testDatalabelsPlugin
   testMixedCharts
+  testChartOptionsScriptableColors
+  testTooltipScriptableFields
+  testScaleScriptableFields
+  testElementScriptableFields
 
 testChartTypeToString :: Effect Unit
 testChartTypeToString = do
@@ -628,12 +632,12 @@ testChartOptionsGlobalDefaults = do
   -- Global color, font, backgroundColor, borderColor serialize correctly
   let cfg = defaultConfig
         { options = defaultOptions
-            { color = Just "#333"
+            { color = Just (SVal (css "#333"))
             , font = Just (defaultFont { size = Just 14.0, family = Just "Arial" })
-            , backgroundColor = Just "rgba(0,0,0,0.1)"
-            , borderColor = Just "rgba(0,0,0,0.2)"
-            , hoverBackgroundColor = Just "blue"
-            , hoverBorderColor = Just "red"
+            , backgroundColor = siValue (css "rgba(0,0,0,0.1)")
+            , borderColor = siValue (css "rgba(0,0,0,0.2)")
+            , hoverBackgroundColor = siValue (css "blue")
+            , hoverBorderColor = siValue (css "red")
             }
         }
   let json = toChartJsConfig cfg
@@ -1243,11 +1247,12 @@ testTypeCorrections = do
 testScaleConfigCompleteness :: Effect Unit
 testScaleConfigCompleteness = do
   -- GridConfig: tickColor, tickWidth, tickBorderDash, tickBorderDashOffset
+  -- #36: tickColor is now ScriptableIndexable Color, tickBorderDash/Offset are Scriptable
   let grid1 = defaultGridConfig
-        { tickColor = Just "red"
+        { tickColor = siValue (css "red")
         , tickWidth = Just 2.0
-        , tickBorderDash = Just [5.0, 5.0]
-        , tickBorderDashOffset = Just 1.0
+        , tickBorderDash = Just (SVal [5.0, 5.0])
+        , tickBorderDashOffset = Just (SVal 1.0)
         }
   let s1 = defaultScaleConfig { grid = Just grid1 }
   let cfg1 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "x" s1] } }
@@ -1339,11 +1344,8 @@ testScaleConfigCompleteness = do
       assertEqual { actual: Object.lookup "stackWeight" sc >>= Json.toNumber, expected: Just 2.0 }
       assertEqual { actual: Object.lookup "axis" sc >>= Json.toString, expected: Just "x" }
 
-  -- Defaults: new fields are Nothing
-  assertEqual { actual: defaultGridConfig.tickColor, expected: Nothing }
+  -- Defaults: new fields are Nothing (grid scriptable defaults in testScaleScriptableFields)
   assertEqual { actual: defaultGridConfig.tickWidth, expected: Nothing }
-  assertEqual { actual: defaultGridConfig.tickBorderDash, expected: Nothing }
-  assertEqual { actual: defaultGridConfig.tickBorderDashOffset, expected: Nothing }
   assertEqual { actual: defaultTicksConfig.source, expected: Nothing }
   assertEqual { actual: defaultTicksConfig.major, expected: Nothing }
   assertTrue' "defaultTicksConfig.format is Nothing" (isNothing defaultTicksConfig.format)
@@ -2297,12 +2299,12 @@ testPointStyleImage = do
     Nothing -> assertTrue' "legend.labels.pointStyle key present" false
     Just v -> assertTrue' "legend.labels.pointStyle PSImage serializes as null" (Json.isNull v)
 
-  -- PointElementConfig.pointStyle
+  -- PointElementConfig.pointStyle (#37: now ScriptableIndexable)
   let cfgPoint = defaultConfig
         { options = defaultOptions
             { elements = Just (defaultElementsConfig
                 { point = Just (defaultPointElementConfig
-                    { pointStyle = Just (PSImage fakeImg) })
+                    { pointStyle = siValue (PSImage fakeImg) })
                 })
             }
         }
@@ -2313,12 +2315,12 @@ testPointStyleImage = do
     Nothing -> assertTrue' "elements.point.pointStyle key present" false
     Just v -> assertTrue' "elements.point.pointStyle PSImage serializes as null" (Json.isNull v)
 
-  -- BarElementConfig.pointStyle (rare but supported by the type)
+  -- BarElementConfig.pointStyle (rare but supported by the type; #37: now ScriptableIndexable)
   let cfgBar = defaultConfig
         { options = defaultOptions
             { elements = Just (defaultElementsConfig
                 { bar = Just (defaultBarElementConfig
-                    { pointStyle = Just (PSImage fakeImg) })
+                    { pointStyle = siValue (PSImage fakeImg) })
                 })
             }
         }
@@ -2778,6 +2780,12 @@ testFFISecondaryMethods = do
   let _byElement = getChartByElement :: HTMLElement -> Effect (Maybe ChartInstance)
   let _byId = getChartByCanvasId :: String -> Effect (Maybe ChartInstance)
   let _registry = chartRegistry :: Effect Foreign
+  -- Roadmap #39: remaining instance methods
+  let _isPointInArea = isPointInArea
+        :: ChartInstance -> { x :: Number, y :: Number } -> Effect Boolean
+  let _getContext = getChartContext :: ChartInstance -> Effect Foreign
+  let _notifyPlugins = notifyPlugins
+        :: ChartInstance -> String -> Foreign -> Effect Boolean
   -- Default options record exists and has the expected field shape (record
   -- pattern match would fail to compile if any field was renamed).
   case defaultInteractionOptions of
@@ -2895,11 +2903,11 @@ testMiscMissingFields = do
     Just pa ->
       assertEqual { actual: Object.lookup "angle" pa >>= Json.toNumber, expected: Just 45.0 }
 
-  -- (3) ArcElementConfig.selfJoin
+  -- (3) ArcElementConfig.selfJoin (#37: now ScriptableIndexable)
   let cfgArc = defaultConfig
         { options = defaultOptions
             { elements = Just (defaultElementsConfig
-                { arc = Just (defaultArcElementConfig { selfJoin = Just false }) })
+                { arc = Just (defaultArcElementConfig { selfJoin = siValue false }) })
             }
         }
   case Json.toObject (toChartJsConfig cfgArc) >>= Object.lookup "options" >>= Json.toObject
@@ -2918,7 +2926,7 @@ testMiscMissingFields = do
   let cfgArcOn = defaultConfig
         { options = defaultOptions
             { elements = Just (defaultElementsConfig
-                { arc = Just (defaultArcElementConfig { selfJoin = Just true }) })
+                { arc = Just (defaultArcElementConfig { selfJoin = siValue true }) })
             }
         }
   case Json.toObject (toChartJsConfig cfgArcOn) >>= Object.lookup "options" >>= Json.toObject
@@ -3514,7 +3522,7 @@ testScriptableRemainingProperties = do
         , borderSkipped = siValue BSBottom
         , borderAlign = siValue BACenter
         , circular = siValue true
-        , inflateAmount = siValue 2.0
+        , inflateAmount = siValue (IANumber 2.0)
         , base = siValue 0.0
         , pointRadius = siValue 5.0
         , offset = siValue 10.0
@@ -3547,6 +3555,15 @@ testScriptableRemainingProperties = do
         , expected: Just 5.0
         }
   assertTrue' "dsBar has no overlay" (isNothing (extractDatasetOverlays [dsBar]))
+
+  -- (1b) inflateAmount IAAuto on dataset (#38)
+  let dsAuto = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , inflateAmount = siValue IAAuto
+        }
+  case getFirstDatasetField "inflateAmount" (toChartJsConfig (defaultConfig { datasets = [dsAuto] })) of
+    Nothing -> assertTrue' "inflateAmount auto key present" false
+    Just v -> assertEqual { actual: Json.toString v, expected: Just "auto" }
 
   -- (2) SIArray encoding for compound types.
   let dsArray = defaultDataset
@@ -3834,7 +3851,7 @@ testScriptableRemainingProperties = do
           assertTrue' ("overlay has " <> key) (isJust (Object.lookup key o))
 
   checkField (defaultDataset { hoverBorderWidth = Just sfNum }) "hoverBorderWidth"
-  checkField (defaultDataset { inflateAmount = Just sfNum }) "inflateAmount"
+  checkField (defaultDataset { inflateAmount = Just (SIFn (\_ -> IANumber 7.0)) }) "inflateAmount"
   checkField (defaultDataset { base = Just sfNum }) "base"
   checkField (defaultDataset { pointRadius = Just sfNum }) "pointRadius"
   checkField (defaultDataset { pointBorderWidth = Just sfNum }) "pointBorderWidth"
@@ -4156,6 +4173,770 @@ testMixedCharts = do
       { actual: Object.lookup "type" obj >>= Json.toString
       , expected: Just "financial"
       }
+
+-- ============================================================================
+-- #34 ChartOptions scriptable colors + layout.padding
+-- ============================================================================
+
+testChartOptionsScriptableColors :: Effect Unit
+testChartOptionsScriptableColors = do
+  -- (1) Static CSS colors round-trip through JSON.
+  let cfg = defaultConfig
+        { options = defaultOptions
+            { color = Just (SVal (css "#333"))
+            , backgroundColor = siValue (css "rgba(0,0,0,0.1)")
+            , borderColor = siValue (css "blue")
+            , hoverBackgroundColor = siValue (css "green")
+            , hoverBorderColor = siValue (css "red")
+            }
+        }
+  let json = toChartJsConfig cfg
+  case Json.toObject json >>= Object.lookup "options" >>= Json.toObject of
+    Nothing -> assertTrue' "options present" false
+    Just o -> do
+      assertEqual { actual: Object.lookup "color" o >>= Json.toString, expected: Just "#333" }
+      assertEqual { actual: Object.lookup "backgroundColor" o >>= Json.toString, expected: Just "rgba(0,0,0,0.1)" }
+      assertEqual { actual: Object.lookup "borderColor" o >>= Json.toString, expected: Just "blue" }
+      assertEqual { actual: Object.lookup "hoverBackgroundColor" o >>= Json.toString, expected: Just "green" }
+      assertEqual { actual: Object.lookup "hoverBorderColor" o >>= Json.toString, expected: Just "red" }
+
+  -- (2) SFn on chart-level color emits null in JSON (overlay/unsafeCoerce
+  -- path would handle the function at runtime, same as dataset fields).
+  let cfgFn = defaultConfig
+        { options = defaultOptions
+            { color = Just (SFn (\_ -> css "dynamic"))
+            , backgroundColor = Just (SIFn (\_ -> css "dyn-bg"))
+            }
+        }
+  let jsonFn = toChartJsConfig cfgFn
+  case Json.toObject jsonFn >>= Object.lookup "options" >>= Json.toObject of
+    Nothing -> assertTrue' "options present" false
+    Just o -> do
+      case Object.lookup "color" o of
+        Just v -> assertTrue' "SFn color is null" (Json.isNull v)
+        Nothing -> assertTrue' "color key present" false
+      case Object.lookup "backgroundColor" o of
+        Just v -> assertTrue' "SIFn bg is null" (Json.isNull v)
+        Nothing -> assertTrue' "bg key present" false
+
+  -- (3) Scriptable layout.padding — SVal serializes, SFn emits null.
+  let cfgPad = defaultConfig
+        { options = defaultOptions
+            { layout = Just { autoPadding: Nothing, padding: Just (SVal (UniformPadding 20.0)) }
+            }
+        }
+  let jsonPad = toChartJsConfig cfgPad
+  case Json.toObject jsonPad >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "layout" >>= Json.toObject of
+    Nothing -> assertTrue' "layout present" false
+    Just l -> assertEqual { actual: Object.lookup "padding" l >>= Json.toNumber, expected: Just 20.0 }
+
+  let cfgPadFn = defaultConfig
+        { options = defaultOptions
+            { layout = Just { autoPadding: Nothing, padding: Just (SFn (\_ -> UniformPadding 10.0)) }
+            }
+        }
+  let jsonPadFn = toChartJsConfig cfgPadFn
+  case Json.toObject jsonPadFn >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "layout" >>= Json.toObject of
+    Nothing -> assertTrue' "layout present" false
+    Just l -> case Object.lookup "padding" l of
+      Just v -> assertTrue' "SFn padding is null" (Json.isNull v)
+      Nothing -> assertTrue' "padding key present" false
+
+-- ============================================================================
+-- #35 TooltipConfig scriptable fields
+-- ============================================================================
+
+testTooltipScriptableFields :: Effect Unit
+testTooltipScriptableFields = do
+  -- (1) Static tooltip config round-trips through JSON. Color fields now
+  -- accept Color (not String), and all fields wrap in Scriptable.
+  let cfg = defaultConfig
+        { options = defaultOptions
+            { plugins = Just (defaultPluginsConfig
+                { tooltip = Just (defaultTooltipConfig
+                    { enabled = Just (SVal true)
+                    , position = Just (SVal "nearest")
+                    , backgroundColor = Just (SVal (css "rgba(0,0,0,0.8)"))
+                    , borderColor = Just (SVal (css "#fff"))
+                    , borderWidth = Just (SVal 1.0)
+                    , titleColor = Just (SVal (css "#aaa"))
+                    , titleAlign = Just (SVal AlignCenter)
+                    , titleSpacing = Just (SVal 3.0)
+                    , bodyColor = Just (SVal (css "#bbb"))
+                    , footerColor = Just (SVal (css "#ccc"))
+                    , displayColors = Just (SVal false)
+                    , multiKeyBackground = Just (SVal (css "#ddd"))
+                    , boxWidth = Just (SVal 10.0)
+                    , cornerRadius = Just (SVal 4.0)
+                    , padding = Just (SVal (UniformPadding 8.0))
+                    , rtl = Just (SVal true)
+                    , xAlign = Just (SVal "center")
+                    , yAlign = Just (SVal "top")
+                    })
+                })
+            }
+        }
+  let json = toChartJsConfig cfg
+  case Json.toObject json >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "plugins" >>= Json.toObject
+       >>= Object.lookup "tooltip" >>= Json.toObject of
+    Nothing -> assertTrue' "tooltip config present" false
+    Just tt -> do
+      assertEqual { actual: Object.lookup "enabled" tt >>= Json.toBoolean, expected: Just true }
+      assertEqual { actual: Object.lookup "position" tt >>= Json.toString, expected: Just "nearest" }
+      assertEqual { actual: Object.lookup "backgroundColor" tt >>= Json.toString, expected: Just "rgba(0,0,0,0.8)" }
+      assertEqual { actual: Object.lookup "borderColor" tt >>= Json.toString, expected: Just "#fff" }
+      assertEqual { actual: Object.lookup "borderWidth" tt >>= Json.toNumber, expected: Just 1.0 }
+      assertEqual { actual: Object.lookup "titleColor" tt >>= Json.toString, expected: Just "#aaa" }
+      assertEqual { actual: Object.lookup "titleAlign" tt >>= Json.toString, expected: Just "center" }
+      assertEqual { actual: Object.lookup "titleSpacing" tt >>= Json.toNumber, expected: Just 3.0 }
+      assertEqual { actual: Object.lookup "bodyColor" tt >>= Json.toString, expected: Just "#bbb" }
+      assertEqual { actual: Object.lookup "footerColor" tt >>= Json.toString, expected: Just "#ccc" }
+      assertEqual { actual: Object.lookup "displayColors" tt >>= Json.toBoolean, expected: Just false }
+      assertEqual { actual: Object.lookup "multiKeyBackground" tt >>= Json.toString, expected: Just "#ddd" }
+      assertEqual { actual: Object.lookup "boxWidth" tt >>= Json.toNumber, expected: Just 10.0 }
+      assertEqual { actual: Object.lookup "cornerRadius" tt >>= Json.toNumber, expected: Just 4.0 }
+      assertEqual { actual: Object.lookup "padding" tt >>= Json.toNumber, expected: Just 8.0 }
+      assertEqual { actual: Object.lookup "rtl" tt >>= Json.toBoolean, expected: Just true }
+      assertEqual { actual: Object.lookup "xAlign" tt >>= Json.toString, expected: Just "center" }
+      assertEqual { actual: Object.lookup "yAlign" tt >>= Json.toString, expected: Just "top" }
+
+  -- (2) SFn values emit null — function would survive at runtime via
+  -- unsafeCoerce since no JSON.stringify happens.
+  let cfgFn = defaultConfig
+        { options = defaultOptions
+            { plugins = Just (defaultPluginsConfig
+                { tooltip = Just (defaultTooltipConfig
+                    { backgroundColor = Just (SFn (\_ -> css "dynamic"))
+                    , borderWidth = Just (SFn (\_ -> 5.0))
+                    , enabled = Just (SFn (\_ -> true))
+                    , titleFont = Just (SFn (\_ -> defaultFont { size = Just 16.0 }))
+                    })
+                })
+            }
+        }
+  let jsonFn = toChartJsConfig cfgFn
+  case Json.toObject jsonFn >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "plugins" >>= Json.toObject
+       >>= Object.lookup "tooltip" >>= Json.toObject of
+    Nothing -> assertTrue' "tooltip fn config" false
+    Just tt -> do
+      case Object.lookup "backgroundColor" tt of
+        Just v -> assertTrue' "SFn bg null" (Json.isNull v)
+        Nothing -> assertTrue' "bg key" false
+      case Object.lookup "borderWidth" tt of
+        Just v -> assertTrue' "SFn bw null" (Json.isNull v)
+        Nothing -> assertTrue' "bw key" false
+      case Object.lookup "enabled" tt of
+        Just v -> assertTrue' "SFn enabled null" (Json.isNull v)
+        Nothing -> assertTrue' "enabled key" false
+      case Object.lookup "titleFont" tt of
+        Just v -> assertTrue' "SFn font null" (Json.isNull v)
+        Nothing -> assertTrue' "font key" false
+
+  -- (3) Non-scriptable fields still work: mode, intersect, boxPadding.
+  let cfgPlain = defaultConfig
+        { options = defaultOptions
+            { plugins = Just (defaultPluginsConfig
+                { tooltip = Just (defaultTooltipConfig
+                    { mode = Just IMNearest
+                    , intersect = Just false
+                    , boxPadding = Just 2.0
+                    })
+                })
+            }
+        }
+  let jsonPlain = toChartJsConfig cfgPlain
+  case Json.toObject jsonPlain >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "plugins" >>= Json.toObject
+       >>= Object.lookup "tooltip" >>= Json.toObject of
+    Nothing -> assertTrue' "tooltip plain config" false
+    Just tt -> do
+      assertEqual { actual: Object.lookup "mode" tt >>= Json.toString, expected: Just "nearest" }
+      assertEqual { actual: Object.lookup "intersect" tt >>= Json.toBoolean, expected: Just false }
+      assertEqual { actual: Object.lookup "boxPadding" tt >>= Json.toNumber, expected: Just 2.0 }
+
+-- ============================================================================
+-- #36: Scale / tick / grid scriptable fields
+-- ============================================================================
+
+testScaleScriptableFields :: Effect Unit
+testScaleScriptableFields = do
+  -- (1) TicksConfig: static SVal round-trip for scriptable fields
+  let ticks1 = defaultTicksConfig
+        { color = siValue (css "rgba(0,0,0,0.5)")
+        , showLabelBackdrop = Just (SVal true)
+        , backdropColor = Just (SVal (css "#eee"))
+        , textStrokeColor = Just (SVal (css "blue"))
+        , textStrokeWidth = Just (SVal 2.0)
+        -- non-scriptable field to confirm it still works
+        , padding = Just 10.0
+        }
+  let s1 = defaultScaleConfig { ticks = Just ticks1 }
+  let cfg1 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "y" s1] } }
+  case Json.toObject (toChartJsConfig cfg1) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject >>= Object.lookup "y" >>= Json.toObject
+       >>= Object.lookup "ticks" >>= Json.toObject of
+    Nothing -> assertTrue' "ticks SVal config present" false
+    Just t -> do
+      assertEqual { actual: Object.lookup "color" t >>= Json.toString, expected: Just "rgba(0,0,0,0.5)" }
+      assertEqual { actual: Object.lookup "showLabelBackdrop" t >>= Json.toBoolean, expected: Just true }
+      assertEqual { actual: Object.lookup "backdropColor" t >>= Json.toString, expected: Just "#eee" }
+      assertEqual { actual: Object.lookup "textStrokeColor" t >>= Json.toString, expected: Just "blue" }
+      assertEqual { actual: Object.lookup "textStrokeWidth" t >>= Json.toNumber, expected: Just 2.0 }
+      assertEqual { actual: Object.lookup "padding" t >>= Json.toNumber, expected: Just 10.0 }
+
+  -- (2) TicksConfig: SFn values emit null
+  let ticks2 = defaultTicksConfig
+        { color = siFn (\_ -> css "dynamic")
+        , showLabelBackdrop = Just (SFn (\_ -> false))
+        , backdropColor = Just (SFn (\_ -> css "dynamic"))
+        , textStrokeColor = Just (SFn (\_ -> css "dynamic"))
+        , textStrokeWidth = Just (SFn (\_ -> 3.0))
+        }
+  let s2 = defaultScaleConfig { ticks = Just ticks2 }
+  let cfg2 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "y" s2] } }
+  case Json.toObject (toChartJsConfig cfg2) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject >>= Object.lookup "y" >>= Json.toObject
+       >>= Object.lookup "ticks" >>= Json.toObject of
+    Nothing -> assertTrue' "ticks SFn config present" false
+    Just t -> do
+      case Object.lookup "color" t of
+        Just v -> assertTrue' "SFn ticks color null" (Json.isNull v)
+        Nothing -> assertTrue' "ticks color key" false
+      case Object.lookup "showLabelBackdrop" t of
+        Just v -> assertTrue' "SFn showLabelBackdrop null" (Json.isNull v)
+        Nothing -> assertTrue' "showLabelBackdrop key" false
+      case Object.lookup "backdropColor" t of
+        Just v -> assertTrue' "SFn backdropColor null" (Json.isNull v)
+        Nothing -> assertTrue' "backdropColor key" false
+      case Object.lookup "textStrokeColor" t of
+        Just v -> assertTrue' "SFn textStrokeColor null" (Json.isNull v)
+        Nothing -> assertTrue' "textStrokeColor key" false
+      case Object.lookup "textStrokeWidth" t of
+        Just v -> assertTrue' "SFn textStrokeWidth null" (Json.isNull v)
+        Nothing -> assertTrue' "textStrokeWidth key" false
+
+  -- (3) GridConfig: static SVal round-trip
+  let grid1 = defaultGridConfig
+        { color = siValue (css "#ccc")
+        , lineWidth = siValue 1.5
+        , tickColor = siValue (css "#999")
+        , tickBorderDash = Just (SVal [3.0, 3.0])
+        , tickBorderDashOffset = Just (SVal 0.5)
+        -- non-scriptable fields
+        , display = Just true
+        , tickWidth = Just 1.0
+        }
+  let s3 = defaultScaleConfig { grid = Just grid1 }
+  let cfg3 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "x" s3] } }
+  case Json.toObject (toChartJsConfig cfg3) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject >>= Object.lookup "x" >>= Json.toObject
+       >>= Object.lookup "grid" >>= Json.toObject of
+    Nothing -> assertTrue' "grid SVal config present" false
+    Just g -> do
+      assertEqual { actual: Object.lookup "color" g >>= Json.toString, expected: Just "#ccc" }
+      assertEqual { actual: Object.lookup "lineWidth" g >>= Json.toNumber, expected: Just 1.5 }
+      assertEqual { actual: Object.lookup "tickColor" g >>= Json.toString, expected: Just "#999" }
+      case Object.lookup "tickBorderDash" g >>= Json.toArray of
+        Nothing -> assertTrue' "should have tickBorderDash" false
+        Just a -> assertEqual { actual: map Json.toNumber a, expected: [Just 3.0, Just 3.0] }
+      assertEqual { actual: Object.lookup "tickBorderDashOffset" g >>= Json.toNumber, expected: Just 0.5 }
+      assertEqual { actual: Object.lookup "display" g >>= Json.toBoolean, expected: Just true }
+      assertEqual { actual: Object.lookup "tickWidth" g >>= Json.toNumber, expected: Just 1.0 }
+
+  -- (4) GridConfig: SFn / SIFn emit null
+  let grid2 = defaultGridConfig
+        { color = siFn (\_ -> css "dynamic")
+        , lineWidth = siFn (\_ -> 2.0)
+        , tickColor = siFn (\_ -> css "dynamic")
+        , tickBorderDash = Just (SFn (\_ -> [1.0, 1.0]))
+        , tickBorderDashOffset = Just (SFn (\_ -> 0.0))
+        }
+  let s4 = defaultScaleConfig { grid = Just grid2 }
+  let cfg4 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "x" s4] } }
+  case Json.toObject (toChartJsConfig cfg4) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject >>= Object.lookup "x" >>= Json.toObject
+       >>= Object.lookup "grid" >>= Json.toObject of
+    Nothing -> assertTrue' "grid SFn config present" false
+    Just g -> do
+      case Object.lookup "color" g of
+        Just v -> assertTrue' "SIFn grid color null" (Json.isNull v)
+        Nothing -> assertTrue' "grid color key" false
+      case Object.lookup "lineWidth" g of
+        Just v -> assertTrue' "SIFn grid lineWidth null" (Json.isNull v)
+        Nothing -> assertTrue' "grid lineWidth key" false
+      case Object.lookup "tickColor" g of
+        Just v -> assertTrue' "SIFn grid tickColor null" (Json.isNull v)
+        Nothing -> assertTrue' "grid tickColor key" false
+      case Object.lookup "tickBorderDash" g of
+        Just v -> assertTrue' "SFn grid tickBorderDash null" (Json.isNull v)
+        Nothing -> assertTrue' "grid tickBorderDash key" false
+      case Object.lookup "tickBorderDashOffset" g of
+        Just v -> assertTrue' "SFn grid tickBorderDashOffset null" (Json.isNull v)
+        Nothing -> assertTrue' "grid tickBorderDashOffset key" false
+
+  -- (5) ScaleBorderConfig: static SVal round-trip
+  let border1 = defaultScaleBorderConfig
+        { dash = Just (SVal [5.0, 10.0])
+        , dashOffset = Just (SVal 2.0)
+        -- non-scriptable fields
+        , color = Just "#000"
+        , width = Just 1.0
+        }
+  let s5 = defaultScaleConfig { border = Just border1 }
+  let cfg5 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "x" s5] } }
+  case Json.toObject (toChartJsConfig cfg5) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject >>= Object.lookup "x" >>= Json.toObject
+       >>= Object.lookup "border" >>= Json.toObject of
+    Nothing -> assertTrue' "border SVal config present" false
+    Just b -> do
+      case Object.lookup "dash" b >>= Json.toArray of
+        Nothing -> assertTrue' "should have dash" false
+        Just a -> assertEqual { actual: map Json.toNumber a, expected: [Just 5.0, Just 10.0] }
+      assertEqual { actual: Object.lookup "dashOffset" b >>= Json.toNumber, expected: Just 2.0 }
+      assertEqual { actual: Object.lookup "color" b >>= Json.toString, expected: Just "#000" }
+      assertEqual { actual: Object.lookup "width" b >>= Json.toNumber, expected: Just 1.0 }
+
+  -- (6) ScaleBorderConfig: SFn values emit null
+  let border2 = defaultScaleBorderConfig
+        { dash = Just (SFn (\_ -> [2.0, 2.0]))
+        , dashOffset = Just (SFn (\_ -> 1.0))
+        }
+  let s6 = defaultScaleConfig { border = Just border2 }
+  let cfg6 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "x" s6] } }
+  case Json.toObject (toChartJsConfig cfg6) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject >>= Object.lookup "x" >>= Json.toObject
+       >>= Object.lookup "border" >>= Json.toObject of
+    Nothing -> assertTrue' "border SFn config present" false
+    Just b -> do
+      case Object.lookup "dash" b of
+        Just v -> assertTrue' "SFn border dash null" (Json.isNull v)
+        Nothing -> assertTrue' "border dash key" false
+      case Object.lookup "dashOffset" b of
+        Just v -> assertTrue' "SFn border dashOffset null" (Json.isNull v)
+        Nothing -> assertTrue' "border dashOffset key" false
+
+  -- (7) GridConfig: ScriptableIndexable SIArray round-trip (all 3 SI fields)
+  let grid3 = defaultGridConfig
+        { color = siArray (map css ["#aaa", "#bbb", "#ccc"])
+        , lineWidth = siArray [1.0, 2.0, 3.0]
+        , tickColor = siArray (map css ["#111", "#222"])
+        }
+  let s7 = defaultScaleConfig { grid = Just grid3 }
+  let cfg7 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "x" s7] } }
+  case Json.toObject (toChartJsConfig cfg7) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject >>= Object.lookup "x" >>= Json.toObject
+       >>= Object.lookup "grid" >>= Json.toObject of
+    Nothing -> assertTrue' "grid SIArray config present" false
+    Just g -> do
+      case Object.lookup "color" g >>= Json.toArray of
+        Nothing -> assertTrue' "should have color array" false
+        Just a -> assertEqual { actual: map Json.toString a, expected: [Just "#aaa", Just "#bbb", Just "#ccc"] }
+      case Object.lookup "lineWidth" g >>= Json.toArray of
+        Nothing -> assertTrue' "should have lineWidth array" false
+        Just a -> assertEqual { actual: map Json.toNumber a, expected: [Just 1.0, Just 2.0, Just 3.0] }
+      case Object.lookup "tickColor" g >>= Json.toArray of
+        Nothing -> assertTrue' "should have tickColor array" false
+        Just a -> assertEqual { actual: map Json.toString a, expected: [Just "#111", Just "#222"] }
+
+  -- (8) TicksConfig: SIArray round-trip for ticks.color
+  let ticks3 = defaultTicksConfig
+        { color = siArray (map css ["red", "green", "blue"])
+        }
+  let s8 = defaultScaleConfig { ticks = Just ticks3 }
+  let cfg8 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "y" s8] } }
+  case Json.toObject (toChartJsConfig cfg8) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject >>= Object.lookup "y" >>= Json.toObject
+       >>= Object.lookup "ticks" >>= Json.toObject of
+    Nothing -> assertTrue' "ticks SIArray config present" false
+    Just t ->
+      case Object.lookup "color" t >>= Json.toArray of
+        Nothing -> assertTrue' "should have ticks color array" false
+        Just a -> assertEqual { actual: map Json.toString a, expected: [Just "red", Just "green", Just "blue"] }
+
+  -- (9) Nothing fields must be absent from JSON (not emitted as null)
+  let ticksEmpty = defaultTicksConfig
+        { padding = Just 5.0 }  -- one non-scriptable field set, rest Nothing
+  let gridEmpty = defaultGridConfig
+        { display = Just true }
+  let borderEmpty = defaultScaleBorderConfig
+        { width = Just 2.0 }
+  let s9 = defaultScaleConfig { ticks = Just ticksEmpty, grid = Just gridEmpty, border = Just borderEmpty }
+  let cfg9 = defaultConfig { options = defaultOptions { scales = Just $ Object.fromFoldable [Tuple "x" s9] } }
+  case Json.toObject (toChartJsConfig cfg9) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "scales" >>= Json.toObject >>= Object.lookup "x" >>= Json.toObject of
+    Nothing -> assertTrue' "scale present for Nothing test" false
+    Just sc -> do
+      -- ticks: scriptable fields should be absent
+      case Object.lookup "ticks" sc >>= Json.toObject of
+        Nothing -> assertTrue' "ticks object present" false
+        Just t -> do
+          assertTrue' "ticks.padding present" (isJust (Object.lookup "padding" t))
+          assertFalse (isJust (Object.lookup "color" t))
+          assertFalse (isJust (Object.lookup "showLabelBackdrop" t))
+          assertFalse (isJust (Object.lookup "backdropColor" t))
+          assertFalse (isJust (Object.lookup "textStrokeColor" t))
+          assertFalse (isJust (Object.lookup "textStrokeWidth" t))
+      -- grid: scriptable fields should be absent
+      case Object.lookup "grid" sc >>= Json.toObject of
+        Nothing -> assertTrue' "grid object present" false
+        Just g -> do
+          assertTrue' "grid.display present" (isJust (Object.lookup "display" g))
+          assertFalse (isJust (Object.lookup "color" g))
+          assertFalse (isJust (Object.lookup "lineWidth" g))
+          assertFalse (isJust (Object.lookup "tickColor" g))
+          assertFalse (isJust (Object.lookup "tickBorderDash" g))
+          assertFalse (isJust (Object.lookup "tickBorderDashOffset" g))
+      -- border: scriptable fields should be absent
+      case Object.lookup "border" sc >>= Json.toObject of
+        Nothing -> assertTrue' "border object present" false
+        Just b -> do
+          assertTrue' "border.width present" (isJust (Object.lookup "width" b))
+          assertFalse (isJust (Object.lookup "dash" b))
+          assertFalse (isJust (Object.lookup "dashOffset" b))
+
+  -- (10) Defaults: all 12 changed fields are Nothing
+  -- TicksConfig (5)
+  assertTrue' "defaultTicksConfig.color" (isNothing defaultTicksConfig.color)
+  assertTrue' "defaultTicksConfig.showLabelBackdrop" (isNothing defaultTicksConfig.showLabelBackdrop)
+  assertTrue' "defaultTicksConfig.backdropColor" (isNothing defaultTicksConfig.backdropColor)
+  assertTrue' "defaultTicksConfig.textStrokeColor" (isNothing defaultTicksConfig.textStrokeColor)
+  assertTrue' "defaultTicksConfig.textStrokeWidth" (isNothing defaultTicksConfig.textStrokeWidth)
+  -- GridConfig (5)
+  assertTrue' "defaultGridConfig.color" (isNothing defaultGridConfig.color)
+  assertTrue' "defaultGridConfig.lineWidth" (isNothing defaultGridConfig.lineWidth)
+  assertTrue' "defaultGridConfig.tickColor" (isNothing defaultGridConfig.tickColor)
+  assertTrue' "defaultGridConfig.tickBorderDash" (isNothing defaultGridConfig.tickBorderDash)
+  assertTrue' "defaultGridConfig.tickBorderDashOffset" (isNothing defaultGridConfig.tickBorderDashOffset)
+  -- ScaleBorderConfig (2)
+  assertTrue' "defaultScaleBorderConfig.dash" (isNothing defaultScaleBorderConfig.dash)
+  assertTrue' "defaultScaleBorderConfig.dashOffset" (isNothing defaultScaleBorderConfig.dashOffset)
+
+-- ============================================================================
+-- #37: Element defaults scriptable fields
+-- ============================================================================
+
+testElementScriptableFields :: Effect Unit
+testElementScriptableFields = do
+  -- (1) PointElementConfig: SVal round-trip
+  let pt1 = defaultPointElementConfig
+        { radius = siValue 5.0
+        , pointStyle = siValue PSCircle
+        , rotation = siValue 45.0
+        , backgroundColor = siValue (css "#aaa")
+        , borderWidth = siValue 2.0
+        , borderColor = siValue (css "#bbb")
+        , hitRadius = siValue 10.0
+        , hoverRadius = siValue 6.0
+        , hoverBorderWidth = siValue 3.0
+        }
+  let cfg1 = defaultConfig { options = defaultOptions { elements = Just (defaultElementsConfig { point = Just pt1 }) } }
+  case Json.toObject (toChartJsConfig cfg1) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "point" >>= Json.toObject of
+    Nothing -> assertTrue' "point SVal config" false
+    Just p -> do
+      assertEqual { actual: Object.lookup "radius" p >>= Json.toNumber, expected: Just 5.0 }
+      assertEqual { actual: Object.lookup "pointStyle" p >>= Json.toString, expected: Just "circle" }
+      assertEqual { actual: Object.lookup "rotation" p >>= Json.toNumber, expected: Just 45.0 }
+      assertEqual { actual: Object.lookup "backgroundColor" p >>= Json.toString, expected: Just "#aaa" }
+      assertEqual { actual: Object.lookup "borderWidth" p >>= Json.toNumber, expected: Just 2.0 }
+      assertEqual { actual: Object.lookup "borderColor" p >>= Json.toString, expected: Just "#bbb" }
+      assertEqual { actual: Object.lookup "hitRadius" p >>= Json.toNumber, expected: Just 10.0 }
+      assertEqual { actual: Object.lookup "hoverRadius" p >>= Json.toNumber, expected: Just 6.0 }
+      assertEqual { actual: Object.lookup "hoverBorderWidth" p >>= Json.toNumber, expected: Just 3.0 }
+
+  -- (2) PointElementConfig: SIFn → null
+  let pt2 = defaultPointElementConfig
+        { radius = siFn (\_ -> 1.0)
+        , backgroundColor = siFn (\_ -> css "x")
+        , borderColor = siFn (\_ -> css "x")
+        }
+  let cfg2 = defaultConfig { options = defaultOptions { elements = Just (defaultElementsConfig { point = Just pt2 }) } }
+  case Json.toObject (toChartJsConfig cfg2) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "point" >>= Json.toObject of
+    Nothing -> assertTrue' "point SIFn config" false
+    Just p -> do
+      case Object.lookup "radius" p of
+        Just v -> assertTrue' "SIFn point radius null" (Json.isNull v)
+        Nothing -> assertTrue' "point radius key" false
+      case Object.lookup "backgroundColor" p of
+        Just v -> assertTrue' "SIFn point bg null" (Json.isNull v)
+        Nothing -> assertTrue' "point bg key" false
+
+  -- (3) LineElementConfig: SVal round-trip (representative fields)
+  let ln1 = defaultLineElementConfig
+        { tension = siValue 0.4
+        , backgroundColor = siValue (css "#111")
+        , borderColor = siValue (css "#222")
+        , borderWidth = siValue 2.0
+        , borderCapStyle = siValue CapRound
+        , borderDash = siValue [5.0, 5.0]
+        , borderDashOffset = siValue 1.0
+        , borderJoinStyle = siValue JoinBevel
+        , capBezierPoints = siValue false
+        , cubicInterpolationMode = siValue Monotone
+        , fill = siValue FillOrigin
+        , stepped = siValue (SteppedBefore)
+        }
+  let cfg3 = defaultConfig { options = defaultOptions { elements = Just (defaultElementsConfig { line = Just ln1 }) } }
+  case Json.toObject (toChartJsConfig cfg3) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "line" >>= Json.toObject of
+    Nothing -> assertTrue' "line SVal config" false
+    Just l -> do
+      assertEqual { actual: Object.lookup "tension" l >>= Json.toNumber, expected: Just 0.4 }
+      assertEqual { actual: Object.lookup "backgroundColor" l >>= Json.toString, expected: Just "#111" }
+      assertEqual { actual: Object.lookup "borderColor" l >>= Json.toString, expected: Just "#222" }
+      assertEqual { actual: Object.lookup "borderWidth" l >>= Json.toNumber, expected: Just 2.0 }
+      assertEqual { actual: Object.lookup "borderCapStyle" l >>= Json.toString, expected: Just "round" }
+      case Object.lookup "borderDash" l >>= Json.toArray of
+        Nothing -> assertTrue' "should have borderDash" false
+        Just a -> assertEqual { actual: map Json.toNumber a, expected: [Just 5.0, Just 5.0] }
+      assertEqual { actual: Object.lookup "borderDashOffset" l >>= Json.toNumber, expected: Just 1.0 }
+      assertEqual { actual: Object.lookup "borderJoinStyle" l >>= Json.toString, expected: Just "bevel" }
+      assertEqual { actual: Object.lookup "capBezierPoints" l >>= Json.toBoolean, expected: Just false }
+      assertEqual { actual: Object.lookup "cubicInterpolationMode" l >>= Json.toString, expected: Just "monotone" }
+      assertEqual { actual: Object.lookup "fill" l >>= Json.toString, expected: Just "origin" }
+      assertEqual { actual: Object.lookup "stepped" l >>= Json.toString, expected: Just "before" }
+
+  -- (4) BarElementConfig: SVal with compound types
+  let br1 = defaultBarElementConfig
+        { backgroundColor = siValue (css "#333")
+        , borderWidth = siValue (BarBorderWidthUniform 2.0)
+        , borderColor = siValue (css "#444")
+        , borderSkipped = siValue BSBottom
+        , borderRadius = siValue (BarBorderRadiusUniform 4.0)
+        , inflateAmount = siValue (IANumber 1.0)
+        , pointStyle = siValue PSRect
+        }
+  let cfg4 = defaultConfig { options = defaultOptions { elements = Just (defaultElementsConfig { bar = Just br1 }) } }
+  case Json.toObject (toChartJsConfig cfg4) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "bar" >>= Json.toObject of
+    Nothing -> assertTrue' "bar SVal config" false
+    Just b -> do
+      assertEqual { actual: Object.lookup "backgroundColor" b >>= Json.toString, expected: Just "#333" }
+      assertEqual { actual: Object.lookup "borderWidth" b >>= Json.toNumber, expected: Just 2.0 }
+      assertEqual { actual: Object.lookup "borderColor" b >>= Json.toString, expected: Just "#444" }
+      assertEqual { actual: Object.lookup "borderSkipped" b >>= Json.toString, expected: Just "bottom" }
+      assertEqual { actual: Object.lookup "borderRadius" b >>= Json.toNumber, expected: Just 4.0 }
+      assertEqual { actual: Object.lookup "inflateAmount" b >>= Json.toNumber, expected: Just 1.0 }
+      assertEqual { actual: Object.lookup "pointStyle" b >>= Json.toString, expected: Just "rect" }
+
+  -- (4b) BarElementConfig: inflateAmount IAAuto variant (#38)
+  let brAuto = defaultBarElementConfig { inflateAmount = siValue IAAuto }
+  let cfg4b = defaultConfig { options = defaultOptions { elements = Just (defaultElementsConfig { bar = Just brAuto }) } }
+  case Json.toObject (toChartJsConfig cfg4b) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "bar" >>= Json.toObject of
+    Nothing -> assertTrue' "bar IAAuto config" false
+    Just b -> assertEqual { actual: Object.lookup "inflateAmount" b >>= Json.toString, expected: Just "auto" }
+
+  -- (5) ArcElementConfig: SVal with compound borderRadius
+  let arc1 = defaultArcElementConfig
+        { backgroundColor = siValue (css "#555")
+        , borderColor = siValue (css "#666")
+        , borderWidth = siValue 1.0
+        , borderAlign = siValue BAInner
+        , borderDash = siValue [2.0, 2.0]
+        , borderDashOffset = siValue 0.5
+        , borderJoinStyle = siValue JoinRound
+        , borderRadius = siValue (ArcBorderRadiusUniform 3.0)
+        , circular = siValue true
+        , angle = siValue 90.0
+        , spacing = siValue 2.0
+        , offset = siValue 5.0
+        , selfJoin = siValue false
+        }
+  let cfg5 = defaultConfig { options = defaultOptions { elements = Just (defaultElementsConfig { arc = Just arc1 }) } }
+  case Json.toObject (toChartJsConfig cfg5) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "arc" >>= Json.toObject of
+    Nothing -> assertTrue' "arc SVal config" false
+    Just a -> do
+      assertEqual { actual: Object.lookup "backgroundColor" a >>= Json.toString, expected: Just "#555" }
+      assertEqual { actual: Object.lookup "borderColor" a >>= Json.toString, expected: Just "#666" }
+      assertEqual { actual: Object.lookup "borderWidth" a >>= Json.toNumber, expected: Just 1.0 }
+      assertEqual { actual: Object.lookup "borderAlign" a >>= Json.toString, expected: Just "inner" }
+      case Object.lookup "borderDash" a >>= Json.toArray of
+        Nothing -> assertTrue' "should have arc borderDash" false
+        Just da -> assertEqual { actual: map Json.toNumber da, expected: [Just 2.0, Just 2.0] }
+      assertEqual { actual: Object.lookup "borderDashOffset" a >>= Json.toNumber, expected: Just 0.5 }
+      assertEqual { actual: Object.lookup "borderJoinStyle" a >>= Json.toString, expected: Just "round" }
+      assertEqual { actual: Object.lookup "borderRadius" a >>= Json.toNumber, expected: Just 3.0 }
+      assertEqual { actual: Object.lookup "circular" a >>= Json.toBoolean, expected: Just true }
+      assertEqual { actual: Object.lookup "angle" a >>= Json.toNumber, expected: Just 90.0 }
+      assertEqual { actual: Object.lookup "spacing" a >>= Json.toNumber, expected: Just 2.0 }
+      assertEqual { actual: Object.lookup "offset" a >>= Json.toNumber, expected: Just 5.0 }
+      assertEqual { actual: Object.lookup "selfJoin" a >>= Json.toBoolean, expected: Just false }
+
+  -- (6) SIFn across all four configs emit null
+  let ptFn = defaultPointElementConfig { backgroundColor = siFn (\_ -> css "x") }
+  let lnFn = defaultLineElementConfig { borderWidth = siFn (\_ -> 1.0) }
+  let brFn = defaultBarElementConfig { borderRadius = siFn (\_ -> BarBorderRadiusUniform 0.0) }
+  let arcFn = defaultArcElementConfig { offset = siFn (\_ -> 0.0) }
+  let cfg6 = defaultConfig { options = defaultOptions { elements = Just
+        { point: Just ptFn, line: Just lnFn, bar: Just brFn, arc: Just arcFn } } }
+  case Json.toObject (toChartJsConfig cfg6) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject of
+    Nothing -> assertTrue' "elements SIFn config" false
+    Just e -> do
+      case Object.lookup "point" e >>= Json.toObject >>= Object.lookup "backgroundColor" of
+        Just v -> assertTrue' "SIFn point bg null" (Json.isNull v)
+        Nothing -> assertTrue' "point bg key" false
+      case Object.lookup "line" e >>= Json.toObject >>= Object.lookup "borderWidth" of
+        Just v -> assertTrue' "SIFn line bw null" (Json.isNull v)
+        Nothing -> assertTrue' "line bw key" false
+      case Object.lookup "bar" e >>= Json.toObject >>= Object.lookup "borderRadius" of
+        Just v -> assertTrue' "SIFn bar br null" (Json.isNull v)
+        Nothing -> assertTrue' "bar br key" false
+      case Object.lookup "arc" e >>= Json.toObject >>= Object.lookup "offset" of
+        Just v -> assertTrue' "SIFn arc offset null" (Json.isNull v)
+        Nothing -> assertTrue' "arc offset key" false
+
+  -- (7) Nothing fields omitted from JSON
+  let ptEmpty = defaultPointElementConfig { radius = siValue 3.0 }
+  let cfg7 = defaultConfig { options = defaultOptions { elements = Just (defaultElementsConfig { point = Just ptEmpty }) } }
+  case Json.toObject (toChartJsConfig cfg7) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "point" >>= Json.toObject of
+    Nothing -> assertTrue' "point empty config" false
+    Just p -> do
+      assertTrue' "radius present" (isJust (Object.lookup "radius" p))
+      assertFalse (isJust (Object.lookup "backgroundColor" p))
+      assertFalse (isJust (Object.lookup "borderColor" p))
+      assertFalse (isJust (Object.lookup "pointStyle" p))
+
+  -- (8) Compound type: BarBorderWidth per-side on element config
+  let brPerSide = defaultBarElementConfig
+        { borderWidth = siValue (BarBorderWidthPerSide { top: Just 1.0, right: Just 2.0, bottom: Just 3.0, left: Just 4.0 }) }
+  let cfg8 = defaultConfig { options = defaultOptions { elements = Just (defaultElementsConfig { bar = Just brPerSide }) } }
+  case Json.toObject (toChartJsConfig cfg8) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "bar" >>= Json.toObject
+       >>= Object.lookup "borderWidth" >>= Json.toObject of
+    Nothing -> assertTrue' "bar borderWidth per-side" false
+    Just bw -> do
+      assertEqual { actual: Object.lookup "top" bw >>= Json.toNumber, expected: Just 1.0 }
+      assertEqual { actual: Object.lookup "right" bw >>= Json.toNumber, expected: Just 2.0 }
+      assertEqual { actual: Object.lookup "bottom" bw >>= Json.toNumber, expected: Just 3.0 }
+      assertEqual { actual: Object.lookup "left" bw >>= Json.toNumber, expected: Just 4.0 }
+
+  -- (9) Compound type: ArcBorderRadius per-corner on element config
+  let arcPerCorner = defaultArcElementConfig
+        { borderRadius = siValue (ArcBorderRadiusPerCorner { outerStart: 1.0, outerEnd: 2.0, innerStart: 3.0, innerEnd: 4.0 }) }
+  let cfg9 = defaultConfig { options = defaultOptions { elements = Just (defaultElementsConfig { arc = Just arcPerCorner }) } }
+  case Json.toObject (toChartJsConfig cfg9) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "arc" >>= Json.toObject
+       >>= Object.lookup "borderRadius" >>= Json.toObject of
+    Nothing -> assertTrue' "arc borderRadius per-corner" false
+    Just br -> do
+      assertEqual { actual: Object.lookup "outerStart" br >>= Json.toNumber, expected: Just 1.0 }
+      assertEqual { actual: Object.lookup "outerEnd" br >>= Json.toNumber, expected: Just 2.0 }
+      assertEqual { actual: Object.lookup "innerStart" br >>= Json.toNumber, expected: Just 3.0 }
+      assertEqual { actual: Object.lookup "innerEnd" br >>= Json.toNumber, expected: Just 4.0 }
+
+  -- (10) SIArray round-trip (one representative per config)
+  let ptArr = defaultPointElementConfig
+        { radius = siArray [3.0, 4.0, 5.0]
+        , backgroundColor = siArray (map css ["#a", "#b", "#c"])
+        }
+  let cfg10 = defaultConfig { options = defaultOptions { elements = Just (defaultElementsConfig { point = Just ptArr }) } }
+  case Json.toObject (toChartJsConfig cfg10) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "point" >>= Json.toObject of
+    Nothing -> assertTrue' "point SIArray config" false
+    Just p -> do
+      case Object.lookup "radius" p >>= Json.toArray of
+        Nothing -> assertTrue' "should have radius array" false
+        Just a -> assertEqual { actual: map Json.toNumber a, expected: [Just 3.0, Just 4.0, Just 5.0] }
+      case Object.lookup "backgroundColor" p >>= Json.toArray of
+        Nothing -> assertTrue' "should have bg array" false
+        Just a -> assertEqual { actual: map Json.toString a, expected: [Just "#a", Just "#b", Just "#c"] }
+
+  let lnArr = defaultLineElementConfig
+        { borderDash = siArray [[1.0, 1.0], [5.0, 5.0]]
+        , borderWidth = siArray [1.0, 2.0]
+        }
+  let cfg10b = defaultConfig { options = defaultOptions { elements = Just (defaultElementsConfig { line = Just lnArr }) } }
+  case Json.toObject (toChartJsConfig cfg10b) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "line" >>= Json.toObject of
+    Nothing -> assertTrue' "line SIArray config" false
+    Just l ->
+      case Object.lookup "borderWidth" l >>= Json.toArray of
+        Nothing -> assertTrue' "should have borderWidth array" false
+        Just a -> assertEqual { actual: map Json.toNumber a, expected: [Just 1.0, Just 2.0] }
+
+  let arcArr = defaultArcElementConfig
+        { offset = siArray [5.0, 10.0, 15.0]
+        , borderColor = siArray (map css ["#x", "#y"])
+        }
+  let cfg10c = defaultConfig { options = defaultOptions { elements = Just (defaultElementsConfig { arc = Just arcArr }) } }
+  case Json.toObject (toChartJsConfig cfg10c) >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "elements" >>= Json.toObject
+       >>= Object.lookup "arc" >>= Json.toObject of
+    Nothing -> assertTrue' "arc SIArray config" false
+    Just a -> do
+      case Object.lookup "offset" a >>= Json.toArray of
+        Nothing -> assertTrue' "should have offset array" false
+        Just arr -> assertEqual { actual: map Json.toNumber arr, expected: [Just 5.0, Just 10.0, Just 15.0] }
+      case Object.lookup "borderColor" a >>= Json.toArray of
+        Nothing -> assertTrue' "should have borderColor array" false
+        Just arr -> assertEqual { actual: map Json.toString arr, expected: [Just "#x", Just "#y"] }
+
+  -- (11) Defaults: all 41 fields Nothing
+  -- PointElementConfig (9)
+  assertTrue' "pt.radius" (isNothing defaultPointElementConfig.radius)
+  assertTrue' "pt.pointStyle" (isNothing defaultPointElementConfig.pointStyle)
+  assertTrue' "pt.rotation" (isNothing defaultPointElementConfig.rotation)
+  assertTrue' "pt.backgroundColor" (isNothing defaultPointElementConfig.backgroundColor)
+  assertTrue' "pt.borderWidth" (isNothing defaultPointElementConfig.borderWidth)
+  assertTrue' "pt.borderColor" (isNothing defaultPointElementConfig.borderColor)
+  assertTrue' "pt.hitRadius" (isNothing defaultPointElementConfig.hitRadius)
+  assertTrue' "pt.hoverRadius" (isNothing defaultPointElementConfig.hoverRadius)
+  assertTrue' "pt.hoverBorderWidth" (isNothing defaultPointElementConfig.hoverBorderWidth)
+  -- LineElementConfig (12)
+  assertTrue' "ln.tension" (isNothing defaultLineElementConfig.tension)
+  assertTrue' "ln.backgroundColor" (isNothing defaultLineElementConfig.backgroundColor)
+  assertTrue' "ln.borderWidth" (isNothing defaultLineElementConfig.borderWidth)
+  assertTrue' "ln.borderColor" (isNothing defaultLineElementConfig.borderColor)
+  assertTrue' "ln.borderCapStyle" (isNothing defaultLineElementConfig.borderCapStyle)
+  assertTrue' "ln.borderDash" (isNothing defaultLineElementConfig.borderDash)
+  assertTrue' "ln.borderDashOffset" (isNothing defaultLineElementConfig.borderDashOffset)
+  assertTrue' "ln.borderJoinStyle" (isNothing defaultLineElementConfig.borderJoinStyle)
+  assertTrue' "ln.capBezierPoints" (isNothing defaultLineElementConfig.capBezierPoints)
+  assertTrue' "ln.cubicInterpolationMode" (isNothing defaultLineElementConfig.cubicInterpolationMode)
+  assertTrue' "ln.fill" (isNothing defaultLineElementConfig.fill)
+  assertTrue' "ln.stepped" (isNothing defaultLineElementConfig.stepped)
+  -- BarElementConfig (7)
+  assertTrue' "br.backgroundColor" (isNothing defaultBarElementConfig.backgroundColor)
+  assertTrue' "br.borderWidth" (isNothing defaultBarElementConfig.borderWidth)
+  assertTrue' "br.borderColor" (isNothing defaultBarElementConfig.borderColor)
+  assertTrue' "br.borderSkipped" (isNothing defaultBarElementConfig.borderSkipped)
+  assertTrue' "br.borderRadius" (isNothing defaultBarElementConfig.borderRadius)
+  assertTrue' "br.inflateAmount" (isNothing defaultBarElementConfig.inflateAmount)
+  assertTrue' "br.pointStyle" (isNothing defaultBarElementConfig.pointStyle)
+  -- ArcElementConfig (13)
+  assertTrue' "arc.backgroundColor" (isNothing defaultArcElementConfig.backgroundColor)
+  assertTrue' "arc.borderColor" (isNothing defaultArcElementConfig.borderColor)
+  assertTrue' "arc.borderWidth" (isNothing defaultArcElementConfig.borderWidth)
+  assertTrue' "arc.borderAlign" (isNothing defaultArcElementConfig.borderAlign)
+  assertTrue' "arc.borderDash" (isNothing defaultArcElementConfig.borderDash)
+  assertTrue' "arc.borderDashOffset" (isNothing defaultArcElementConfig.borderDashOffset)
+  assertTrue' "arc.borderJoinStyle" (isNothing defaultArcElementConfig.borderJoinStyle)
+  assertTrue' "arc.borderRadius" (isNothing defaultArcElementConfig.borderRadius)
+  assertTrue' "arc.circular" (isNothing defaultArcElementConfig.circular)
+  assertTrue' "arc.angle" (isNothing defaultArcElementConfig.angle)
+  assertTrue' "arc.spacing" (isNothing defaultArcElementConfig.spacing)
+  assertTrue' "arc.offset" (isNothing defaultArcElementConfig.offset)
+  assertTrue' "arc.selfJoin" (isNothing defaultArcElementConfig.selfJoin)
 
 -- ============================================================================
 -- Test Helpers

@@ -314,3 +314,17 @@ export const updateChartWithCallbacksImpl = function (
   }
   chart.update(mode === null ? undefined : mode);
 };
+
+// #39 — remaining instance methods
+export const isPointInAreaImpl = function (chart, point) {
+  return chart.isPointInArea(point);
+};
+
+export const getChartContextImpl = function (chart) {
+  return chart.getContext();
+};
+
+export const notifyPluginsImpl = function (chart, hook, args) {
+  var result = chart.notifyPlugins(hook, args);
+  return result === false ? false : true;
+};
