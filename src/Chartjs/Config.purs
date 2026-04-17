@@ -53,7 +53,9 @@ datasetCommonFields
    . { | DatasetCommonRow r }
   -> Array (Maybe (Tuple String Json))
 datasetCommonFields ds =
-  [ opt "parsing" parsingToJson ds.parsing
+  [ -- Mixed charts (#30): emits "type" (the Chart.js key), not "chartType"
+    opt "type" (Json.fromString <<< chartTypeToString) ds.chartType
+  , opt "parsing" parsingToJson ds.parsing
   -- Common styling (#21: colors, #22: borderWidth)
   , optSI "backgroundColor" colorToJson ds.backgroundColor
   , optSI "borderColor" colorToJson ds.borderColor
@@ -67,22 +69,22 @@ datasetCommonFields ds =
   , optSI "hoverBackgroundColor" colorToJson ds.hoverBackgroundColor
   , optSI "hoverBorderColor" colorToJson ds.hoverBorderColor
   , optSI "hoverBorderWidth" Json.fromNumber ds.hoverBorderWidth
-  -- Line / Radar (#22: fill scriptable)
+  -- Line / Radar (#22: fill, #31: remaining line-styling fields scriptable)
   , optSc "fill" fillToJson ds.fill
   , optN "tension" ds.tension
-  , opt "cubicInterpolationMode" (Json.fromString <<< cubicInterpolationModeToString) ds.cubicInterpolationMode
+  , optSc "cubicInterpolationMode" (Json.fromString <<< cubicInterpolationModeToString) ds.cubicInterpolationMode
   , opt "stepped" steppedToJson ds.stepped
   , opt "spanGaps" spanGapsToJson ds.spanGaps
   , optB "showLine" ds.showLine
-  , opt "borderCapStyle" (Json.fromString <<< capStyleToString) ds.borderCapStyle
-  , opt "borderDash" numArrayToJson ds.borderDash
-  , optN "borderDashOffset" ds.borderDashOffset
-  , optI "borderJoinStyle" (Json.fromString <<< joinStyleToString) ds.borderJoinStyle
+  , optSc "borderCapStyle" (Json.fromString <<< capStyleToString) ds.borderCapStyle
+  , optSc "borderDash" numArrayToJson ds.borderDash
+  , optSc "borderDashOffset" Json.fromNumber ds.borderDashOffset
+  , optSI "borderJoinStyle" (Json.fromString <<< joinStyleToString) ds.borderJoinStyle
   -- Line hover
-  , opt "hoverBorderCapStyle" (Json.fromString <<< capStyleToString) ds.hoverBorderCapStyle
-  , opt "hoverBorderDash" numArrayToJson ds.hoverBorderDash
-  , optN "hoverBorderDashOffset" ds.hoverBorderDashOffset
-  , optI "hoverBorderJoinStyle" (Json.fromString <<< joinStyleToString) ds.hoverBorderJoinStyle
+  , optSc "hoverBorderCapStyle" (Json.fromString <<< capStyleToString) ds.hoverBorderCapStyle
+  , optSc "hoverBorderDash" numArrayToJson ds.hoverBorderDash
+  , optSc "hoverBorderDashOffset" Json.fromNumber ds.hoverBorderDashOffset
+  , optSI "hoverBorderJoinStyle" (Json.fromString <<< joinStyleToString) ds.hoverBorderJoinStyle
   -- Point (#22: all point sizing/rotation now scriptable)
   , optSI "pointStyle" pointStyleToJson ds.pointStyle
   , optSI "pointRadius" Json.fromNumber ds.pointRadius
@@ -134,9 +136,12 @@ datasetCommonFields ds =
   , optSI "drawActiveElementsOnTop" Json.fromBoolean ds.drawActiveElementsOnTop
   , optS "xAxisID" ds.xAxisID
   , optS "yAxisID" ds.yAxisID
-  -- Third-party plugins (#28). Foreign values pass through unsafeCoerce
-  -- because the config object is handed to Chart.js directly (no
-  -- JSON.stringify), so function-typed fields survive as-is.
+  -- Foreign-typed fields (#23 segment, #28 datalabels). Values pass
+  -- through unsafeCoerce because the config object is handed to Chart.js
+  -- directly (no JSON.stringify), so function-typed fields survive as-is.
+  -- Previously segment went through the overlay path exclusively, but
+  -- #32 moved it here for consistency with datalabels.
+  , opt "segment" unsafeCoerce ds.segment
   , opt "datalabels" unsafeCoerce ds.datalabels
   ]
 

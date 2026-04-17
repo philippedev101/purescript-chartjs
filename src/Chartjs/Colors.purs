@@ -19,7 +19,7 @@ module Chartjs.Colors
 import Prelude
 
 import Chartjs.Scriptable (hasScriptable, hasScriptableIndexable, scriptableIndexableToForeign, scriptableToForeign)
-import Chartjs.Types (BarBorderRadius(..), BarBorderWidth(..), BorderAlign, BorderSkipped(..), CanvasGradient, CanvasPattern, Color(..), DatasetCommonRow, DatasetsDefaults, Fill(..), Indexable(..), PointStyle(..), Scriptable, ScriptableIndexable(..), borderAlignToString, borderSkippedToString, pointStyleToString)
+import Chartjs.Types (BarBorderRadius(..), BarBorderWidth(..), BorderAlign, BorderSkipped(..), CanvasGradient, CanvasPattern, CapStyle, Color(..), CubicInterpolationMode, DatasetCommonRow, DatasetsDefaults, Fill(..), Indexable(..), JoinStyle, PointStyle(..), Scriptable, ScriptableIndexable(..), borderAlignToString, borderSkippedToString, capStyleToString, cubicInterpolationModeToString, joinStyleToString, pointStyleToString)
 import Data.Int (toNumber)
 import Data.Array as Array
 import Data.Maybe (Maybe(..))
@@ -156,6 +156,18 @@ fillToForeign = case _ of
   FillAbsolute n -> unsafeToForeign (toNumber n)
   FillRelative s -> unsafeToForeign s
 
+capStyleToForeign :: CapStyle -> Foreign
+capStyleToForeign = unsafeToForeign <<< capStyleToString
+
+joinStyleToForeign :: JoinStyle -> Foreign
+joinStyleToForeign = unsafeToForeign <<< joinStyleToString
+
+cubicInterpolationModeToForeign :: CubicInterpolationMode -> Foreign
+cubicInterpolationModeToForeign = unsafeToForeign <<< cubicInterpolationModeToString
+
+numArrayToForeign :: Array Number -> Foreign
+numArrayToForeign = unsafeToForeign
+
 numberToForeign :: Number -> Foreign
 numberToForeign = unsafeToForeign
 
@@ -201,7 +213,7 @@ needsPointStyleOverlay = case _ of
 -- |
 -- |   * gradient/pattern colors and scriptable color functions (#21)
 -- |   * image point styles (#17) and scriptable pointStyle functions (#22)
--- |   * per-segment line styling (#23)
+-- |   * per-segment line styling (#23, moved to JSON path in #32)
 -- |   * scriptable numeric / boolean / enum / compound fields (#22)
 -- |     — `SIFn` / `SFn` forms of borderWidth, borderRadius, border-
 -- |     Skipped, inflateAmount, base, pointRadius, radius, offset,
@@ -231,14 +243,16 @@ extractDatasetOverlay ds =
     psPair = Array.catMaybes
       [ extractPointStyleField "pointStyle" ds.pointStyle
       ]
-    -- Per-segment line styling (#23) — passes through verbatim.
-    segmentPair = ds.segment <#> \seg -> Tuple "segment" seg
     -- Scriptable-indexable fields with SIFn-only overlay routing (#22).
     -- Each is extracted iff the field contains a function form.
     siPairs = Array.catMaybes
       [ extractSIField "borderWidth" barBorderWidthToForeign ds.borderWidth
       , extractSIField "hoverBorderWidth" numberToForeign ds.hoverBorderWidth
       , extractSIField "borderSkipped" borderSkippedToForeign ds.borderSkipped
+      -- #31 line-styling ScriptableIndexable fields (borderJoinStyle
+      -- was already Indexable, now ScriptableIndexable)
+      , extractSIField "borderJoinStyle" joinStyleToForeign ds.borderJoinStyle
+      , extractSIField "hoverBorderJoinStyle" joinStyleToForeign ds.hoverBorderJoinStyle
       , extractSIField "borderRadius" barBorderRadiusToForeign ds.borderRadius
       , extractSIField "hoverBorderRadius" barBorderRadiusToForeign ds.hoverBorderRadius
       , extractSIField "inflateAmount" numberToForeign ds.inflateAmount
@@ -259,11 +273,18 @@ extractDatasetOverlay ds =
       , extractSIField "circular" booleanToForeign ds.circular
       , extractSIField "drawActiveElementsOnTop" booleanToForeign ds.drawActiveElementsOnTop
       ]
-    -- Scriptable (non-indexable) fields — currently only `fill` (#22).
+    -- Scriptable (non-indexable) fields (#22 fill, #31 line-styling).
     scPairs = Array.catMaybes
       [ extractScField "fill" fillToForeign ds.fill
+      , extractScField "cubicInterpolationMode" cubicInterpolationModeToForeign ds.cubicInterpolationMode
+      , extractScField "borderCapStyle" capStyleToForeign ds.borderCapStyle
+      , extractScField "borderDash" numArrayToForeign ds.borderDash
+      , extractScField "borderDashOffset" numberToForeign ds.borderDashOffset
+      , extractScField "hoverBorderCapStyle" capStyleToForeign ds.hoverBorderCapStyle
+      , extractScField "hoverBorderDash" numArrayToForeign ds.hoverBorderDash
+      , extractScField "hoverBorderDashOffset" numberToForeign ds.hoverBorderDashOffset
       ]
-    pairs = colorPairs <> psPair <> Array.catMaybes [segmentPair] <> siPairs <> scPairs
+    pairs = colorPairs <> psPair <> siPairs <> scPairs
   in
     if Array.null pairs then Nothing
     else Just (unsafeToForeign (Object.fromFoldable pairs))
@@ -310,7 +331,7 @@ extractDatasetOverlay ds =
 
 -- | Extract dataset overlays for every dataset in the config. Covers the
 -- | same categories as `extractDatasetOverlay`: gradient/pattern colors,
--- | scriptable color functions, image point styles, and segment styling.
+-- | scriptable color functions, and image point styles.
 -- | Returns `Nothing` if no dataset has any non-JSON values, signalling
 -- | the overlay merge can be skipped entirely.
 extractDatasetOverlays
@@ -339,7 +360,7 @@ extractDatasetOverlays datasets =
 -- | namespaced into a different merge target.
 -- |
 -- | Without this helper, a consumer writing `SIFn`, a gradient, an
--- | image point style, or a segment object on `DatasetDefaults` would
+-- | image point style on `DatasetDefaults` would
 -- | silently lose the value: the JSON encoder emits `null` for the
 -- | non-serializable form, and if nothing routes the real value onto
 -- | `config.options.datasets[type]`, Chart.js falls back to its built-

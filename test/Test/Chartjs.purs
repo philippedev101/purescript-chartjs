@@ -8,7 +8,7 @@ import Chartjs.Colors (extractDatasetOverlays, extractDatasetsDefaultsOverlay, p
 import Chartjs.Config (toChartJsConfig)
 import Chartjs.FFI (ChartInstance, chartRegister, chartRegistry, chartUnregister, clearChart, getActiveElements, getChartByCanvasId, getChartByElement, getDataVisibility, getDatasetMeta, getElementsAtEventForMode, getSortedVisibleDatasetMetas, interactionOptionsToForeign, isPluginEnabled, renderChart, resetChart, resizeChart, setActiveElements, toggleDataVisibility)
 import Chartjs.Scriptable (hasScriptable, hasScriptableIndexable, scriptableIndexableToForeign, scriptableToForeign)
-import Chartjs.Types (AnimationPropertySetting(..), AnimationSetting(..), AnimationType(..), AnimationValue(..), ArcBorderRadius(..), Axis(..), BarBorderRadius(..), BarBorderWidth(..), BarThickness(..), BorderAlign(..), BorderSkipped(..), CanvasGradient, ChartConfig, ChartType(..), Clip(..), Color(..), Cutout(..), DataPoint(..), Easing(..), Fill(..), FontWeight(..), Indexable(..), InteractionItem, InteractionMode(..), InteractionOptions, IsoWeekday(..), Label(..), LineHeight(..), PointStyle(..), Position(..), ScaleMinMax(..), ScaleType(..), Scriptable(..), ScriptableContext, ScriptableIndexable(..), SpanGaps(..), Stacked(..), Stepped(..), TitleText(..), chartTypeToString, css, defaultAnimationConfig, defaultAnimationPropertyConfig, defaultArcElementConfig, defaultBarElementConfig, defaultColorsPluginOptions, defaultConfig, defaultDataset, defaultDatasetDefaults, defaultDatasetsDefaults, defaultElementsConfig, defaultFont, defaultGridConfig, defaultInteractionConfig, defaultInteractionOptions, defaultLegendConfig, defaultLegendLabelsConfig, defaultOptions, defaultParsingConfig, defaultPluginsConfig, defaultPointElementConfig, defaultPointLabelsConfig, defaultScaleConfig, defaultScaleTitleConfig, defaultTicksConfig, defaultTimeConfig, defaultTitleConfig, defaultTransitionConfig, fromBubble, fromFloatingBar, fromNumbers, fromXY, fromXYString, perItem, pointStyleToString, psImage, scriptableFn, scriptableValue, siArray, siFn, siValue, single)
+import Chartjs.Types (AnimationPropertySetting(..), AnimationSetting(..), AnimationType(..), AnimationValue(..), ArcBorderRadius(..), Axis(..), BarBorderRadius(..), BarBorderWidth(..), BarThickness(..), BorderAlign(..), BorderSkipped(..), CanvasGradient, CapStyle(..), ChartConfig, ChartType(..), Clip(..), Color(..), CubicInterpolationMode(..), Cutout(..), DataPoint(..), Easing(..), Fill(..), FontWeight(..), Indexable(..), InteractionItem, InteractionMode(..), InteractionOptions, IsoWeekday(..), JoinStyle(..), Label(..), LineHeight(..), PointStyle(..), Position(..), ScaleMinMax(..), ScaleType(..), Scriptable(..), ScriptableContext, ScriptableIndexable(..), SpanGaps(..), Stacked(..), Stepped(..), TitleText(..), chartTypeToString, css, defaultAnimationConfig, defaultAnimationPropertyConfig, defaultArcElementConfig, defaultBarElementConfig, defaultColorsPluginOptions, defaultConfig, defaultDataset, defaultDatasetDefaults, defaultDatasetsDefaults, defaultElementsConfig, defaultFont, defaultGridConfig, defaultInteractionConfig, defaultInteractionOptions, defaultLegendConfig, defaultLegendLabelsConfig, defaultOptions, defaultParsingConfig, defaultPluginsConfig, defaultPointElementConfig, defaultPointLabelsConfig, defaultScaleConfig, defaultScaleTitleConfig, defaultTicksConfig, defaultTimeConfig, defaultTitleConfig, defaultTransitionConfig, fromBubble, fromFloatingBar, fromNumbers, fromXY, fromXYString, perItem, pointStyleToString, psImage, scriptableFn, scriptableValue, siArray, siFn, siValue, single)
 import Data.Argonaut.Core (Json)
 import Data.Argonaut.Core as Json
 import Data.Array as Array
@@ -79,6 +79,7 @@ runTests = do
   testDatasetsDefaultsOverlays
   testScriptableRemainingProperties
   testDatalabelsPlugin
+  testMixedCharts
 
 testChartTypeToString :: Effect Unit
 testChartTypeToString = do
@@ -1914,8 +1915,8 @@ testChartOptionsStructuralSharedEncoder = do
         , stepped = Just SteppedMiddle
         , spanGaps = Just (SpanGapsMax 7.5)
         , showLine = Just true
-        , borderDash = Just [2.0, 4.0]
-        , borderDashOffset = Just 0.5
+        , borderDash = Just (SVal [2.0, 4.0])
+        , borderDashOffset = Just (SVal 0.5)
         , pointRadius = siValue 6.0
         , pointBackgroundColor = siValue (css "#778899")
         , barPercentage = Just 0.7
@@ -2196,27 +2197,30 @@ testPointStyleImage = do
   -- signature. No runtime call since we have no real HTMLImageElement.
   let _psImageSig = psImage :: HTMLImageElement -> PointStyle
 
-  -- (#23) Per-segment line styling. Adds a `segment :: Maybe Foreign`
-  -- to DatasetCommonRow that routes through the dataset overlay path.
-  -- This test pins the overlay extraction (does the encoder actually
-  -- pick up ds.segment when set?). The integration suite exercises the
-  -- end-to-end overlay merge against a live Chart.js instance.
+  -- (#23/#32) Per-segment line styling. `segment :: Maybe Foreign` now
+  -- goes through the JSON path (not overlay), same as `datalabels`.
+  -- Function properties survive because no JSON.stringify.
   let fakeSegment = unsafeToForeign { borderColor: "#ff0000", borderDash: [4, 4] }
   let dsSegment = defaultDataset
         { "data" = fromNumbers [1.0, 2.0, 3.0]
         , segment = Just fakeSegment
         }
-  case extractDatasetOverlays [dsSegment] of
-    Nothing -> assertTrue' "segment dataset yields overlay" false
-    Just overlays -> do
-      assertEqual { actual: Array.length overlays, expected: 1 }
-      let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
-      assertTrue' "overlay has segment key" (isJust (Object.lookup "segment" o))
-      -- segment is the only key (no colors, no pointStyle)
-      assertEqual { actual: Object.size o, expected: 1 }
+  -- segment no longer appears in the overlay...
+  assertTrue' "segment-only dataset yields no overlay"
+    (isNothing (extractDatasetOverlays [dsSegment]))
+  -- ...but it appears in the JSON config at data.datasets[0].segment
+  case getFirstDataset (toChartJsConfig (defaultConfig { datasets = [dsSegment] })) of
+    Nothing -> assertTrue' "segment dataset in JSON" false
+    Just obj -> do
+      case Object.lookup "segment" obj >>= Json.toObject of
+        Nothing -> assertTrue' "segment key in JSON" false
+        Just seg -> do
+          assertEqual
+            { actual: Object.lookup "borderColor" seg >>= Json.toString
+            , expected: Just "#ff0000"
+            }
 
-  -- All-CSS dataset with no segment yields no overlay (regression-pin
-  -- against accidental segment-key emission for unset fields).
+  -- All-CSS dataset with no segment still yields no overlay.
   let dsNoSegment = defaultDataset
         { "data" = fromNumbers [1.0]
         , backgroundColor = siValue (css "#abc")
@@ -3369,7 +3373,7 @@ testScriptableDatasetColors = do
 
 -- ============================================================================
 -- DatasetDefaults overlays — same overlay categories (gradient/pattern
--- colors, SIFn, image point styles, segment) must work on the per-chart-
+-- colors, SIFn, image point styles) must work on the per-chart-
 -- type defaults under `options.datasets.{line,bar,...}`, not just on
 -- dataset instances. Regression pin against a silent-drop bug that
 -- existed before the row-polymorphic extractor.
@@ -3861,6 +3865,123 @@ testScriptableRemainingProperties = do
     (defaultDataset { circular = Just (SIFn (\_ -> true)) })
     "circular"
 
+  -- (7) #31 per-field overlay coverage for the 9 deferred line-styling fields.
+  -- Scriptable (non-indexable) fields — SFn triggers overlay:
+  checkField
+    (defaultDataset { borderCapStyle = Just (SFn (\_ -> CapRound)) })
+    "borderCapStyle"
+  checkField
+    (defaultDataset { borderDash = Just (SFn (\_ -> [4.0, 2.0])) })
+    "borderDash"
+  checkField
+    (defaultDataset { borderDashOffset = Just (SFn (\_ -> 3.0)) })
+    "borderDashOffset"
+  checkField
+    (defaultDataset { cubicInterpolationMode = Just (SFn (\_ -> Monotone)) })
+    "cubicInterpolationMode"
+  checkField
+    (defaultDataset { hoverBorderCapStyle = Just (SFn (\_ -> CapSquare)) })
+    "hoverBorderCapStyle"
+  checkField
+    (defaultDataset { hoverBorderDash = Just (SFn (\_ -> [6.0, 3.0])) })
+    "hoverBorderDash"
+  checkField
+    (defaultDataset { hoverBorderDashOffset = Just (SFn (\_ -> 1.0)) })
+    "hoverBorderDashOffset"
+  -- ScriptableIndexable fields — SIFn triggers overlay:
+  checkField
+    (defaultDataset { borderJoinStyle = Just (SIFn (\_ -> JoinRound)) })
+    "borderJoinStyle"
+  checkField
+    (defaultDataset { hoverBorderJoinStyle = Just (SIFn (\_ -> JoinBevel)) })
+    "hoverBorderJoinStyle"
+
+  -- (8) SFn closure invocation: borderCapStyle encodes to string via
+  -- capStyleToForeign, borderDash encodes to a JS array.
+  let dsFnCap = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , borderCapStyle = Just (SFn (\_ -> CapRound))
+        }
+  case extractDatasetOverlays [dsFnCap] of
+    Nothing -> assertTrue' "SFn borderCapStyle overlay" false
+    Just overlays -> do
+      let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      case Object.lookup "borderCapStyle" o of
+        Nothing -> assertTrue' "borderCapStyle key" false
+        Just capF -> do
+          let capFn = unsafeCoerce capF :: ScriptableContext -> Foreign
+          let dummyCtx :: ScriptableContext
+              dummyCtx =
+                { active: false
+                , chart: unsafeToForeign {}
+                , dataIndex: 0
+                , dataset: unsafeToForeign {}
+                , datasetIndex: 0
+                , mode: "default"
+                , parsed: unsafeToForeign {}
+                , raw: unsafeToForeign {}
+                , "type": "line"
+                }
+          assertEqual
+            { actual: (unsafeCoerce (capFn dummyCtx) :: String), expected: "round" }
+
+  let dsFnDash = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , borderDash = Just (SFn (\_ -> [5.0, 10.0]))
+        }
+  case extractDatasetOverlays [dsFnDash] of
+    Nothing -> assertTrue' "SFn borderDash overlay" false
+    Just overlays -> do
+      let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      case Object.lookup "borderDash" o of
+        Nothing -> assertTrue' "borderDash key" false
+        Just dashF -> do
+          let dashFn = unsafeCoerce dashF :: ScriptableContext -> Foreign
+          let dummyCtx :: ScriptableContext
+              dummyCtx =
+                { active: false
+                , chart: unsafeToForeign {}
+                , dataIndex: 0
+                , dataset: unsafeToForeign {}
+                , datasetIndex: 0
+                , mode: "default"
+                , parsed: unsafeToForeign {}
+                , raw: unsafeToForeign {}
+                , "type": "line"
+                }
+          assertEqual
+            { actual: (unsafeCoerce (dashFn dummyCtx) :: Array Number), expected: [5.0, 10.0] }
+
+  -- (9) Static SVal for Scriptable fields serializes through JSON, no overlay.
+  let dsStaticLine = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , borderCapStyle = Just (SVal CapButt)
+        , borderDash = Just (SVal [2.0, 4.0])
+        , borderDashOffset = Just (SVal 1.0)
+        , cubicInterpolationMode = Just (SVal Monotone)
+        }
+  let jsonStatic = toChartJsConfig (defaultConfig { datasets = [dsStaticLine] })
+  case getFirstDataset jsonStatic of
+    Nothing -> assertTrue' "static line dataset" false
+    Just obj -> do
+      assertEqual
+        { actual: Object.lookup "borderCapStyle" obj >>= Json.toString
+        , expected: Just "butt"
+        }
+      case Object.lookup "borderDash" obj >>= Json.toArray of
+        Just arr -> assertEqual { actual: Array.length arr, expected: 2 }
+        Nothing -> assertTrue' "borderDash array" false
+      assertEqual
+        { actual: Object.lookup "borderDashOffset" obj >>= Json.toNumber
+        , expected: Just 1.0
+        }
+      assertEqual
+        { actual: Object.lookup "cubicInterpolationMode" obj >>= Json.toString
+        , expected: Just "monotone"
+        }
+  assertTrue' "static SVal line fields → no overlay"
+    (isNothing (extractDatasetOverlays [dsStaticLine]))
+
 -- ============================================================================
 -- #28 chartjs-plugin-datalabels — Foreign-typed field on both PluginsConfig
 -- and DatasetCommonRow. Since the config object is passed directly to
@@ -3975,6 +4096,66 @@ testDatalabelsPlugin = do
       assertTrue' "overlay has bg" (isJust (Object.lookup "backgroundColor" o))
       assertTrue' "overlay does NOT have datalabels"
         (isNothing (Object.lookup "datalabels" o))
+
+-- ============================================================================
+-- #30 Mixed charts — per-dataset type override
+-- ============================================================================
+
+testMixedCharts :: Effect Unit
+testMixedCharts = do
+  -- (1) Default: chartType is Nothing, no "type" key in JSON.
+  assertTrue' "defaultDataset.chartType Nothing"
+    (isNothing defaultDataset.chartType)
+  assertTrue' "defaultDatasetDefaults.chartType Nothing"
+    (isNothing defaultDatasetDefaults.chartType)
+  let dsDefault = defaultDataset { "data" = fromNumbers [1.0] }
+  case getFirstDataset (toChartJsConfig (defaultConfig { datasets = [dsDefault] })) of
+    Nothing -> assertTrue' "dataset present" false
+    Just obj -> assertTrue' "no type key when Nothing"
+      (isNothing (Object.lookup "type" obj))
+
+  -- (2) Setting chartType emits "type" (the Chart.js key) in the dataset.
+  let dsBar = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0]
+        , chartType = Just Bar
+        }
+  let dsLine = defaultDataset
+        { "data" = fromNumbers [3.0, 4.0]
+        , chartType = Just Line
+        }
+  let cfg = defaultConfig
+        { chartType = Bar
+        , datasets = [dsBar, dsLine]
+        }
+  let json = toChartJsConfig cfg
+  case Json.toObject json >>= Object.lookup "data" >>= Json.toObject
+       >>= Object.lookup "datasets" >>= Json.toArray of
+    Nothing -> assertTrue' "datasets array" false
+    Just arr -> do
+      case Array.index arr 0 >>= Json.toObject of
+        Nothing -> assertTrue' "ds0 present" false
+        Just ds0 -> assertEqual
+          { actual: Object.lookup "type" ds0 >>= Json.toString
+          , expected: Just "bar"
+          }
+      case Array.index arr 1 >>= Json.toObject of
+        Nothing -> assertTrue' "ds1 present" false
+        Just ds1 -> assertEqual
+          { actual: Object.lookup "type" ds1 >>= Json.toString
+          , expected: Just "line"
+          }
+
+  -- (3) CustomType passthrough: chartType = Just (CustomType "financial")
+  let dsCustom = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , chartType = Just (CustomType "financial")
+        }
+  case getFirstDataset (toChartJsConfig (defaultConfig { datasets = [dsCustom] })) of
+    Nothing -> assertTrue' "custom dataset present" false
+    Just obj -> assertEqual
+      { actual: Object.lookup "type" obj >>= Json.toString
+      , expected: Just "financial"
+      }
 
 -- ============================================================================
 -- Test Helpers

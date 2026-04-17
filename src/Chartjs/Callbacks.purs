@@ -232,7 +232,7 @@ callbacksToForeign cb = unsafeToForeign $ Object.fromFoldable $ callbackPairsFro
 
 -- | Build a combined overlays object containing callbacks plus dataset
 -- | overlays (non-CSS colors, scriptable color functions, image point
--- | styles, per-segment line styling), plus per-chart-type dataset-
+-- | styles, scriptable non-color fields), plus per-chart-type dataset-
 -- | defaults overlays (same categories at `options.datasets.{type}`),
 -- | plus inline plugins (#24). This is the main entry point for the
 -- | FFI merge function.
@@ -252,8 +252,8 @@ buildOverlays cb cfg =
 
 -- | Check if there are any overlays that need to be merged. Returns
 -- | `true` for any of: callbacks, non-CSS colors (gradient/pattern),
--- | scriptable color functions (`SIFn`), image point styles, per-segment
--- | line styling, per-chart-type dataset-defaults overlays under
+-- | scriptable color functions (`SIFn`), image point styles, scriptable
+-- | non-color fields, per-chart-type dataset-defaults overlays under
 -- | `options.datasets`, or inline plugins. Drives the `createChartAuto`
 -- | routing decision.
 hasOverlays :: Callbacks -> ChartConfig -> Boolean

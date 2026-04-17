@@ -25,6 +25,7 @@ module Chartjs.FFI
   , setActiveElements
   , isPluginEnabled
   , getSortedVisibleDatasetMetas
+  , getVisibleDatasetCount
   , chartRegister
   , chartUnregister
   , getChartByElement
@@ -75,6 +76,7 @@ foreign import getActiveElementsImpl :: EffectFn1 ChartInstance (Array Foreign)
 foreign import setActiveElementsImpl :: EffectFn2 ChartInstance (Array { datasetIndex :: Int, index :: Int }) Unit
 foreign import isPluginEnabledImpl :: EffectFn2 ChartInstance String Boolean
 foreign import getSortedVisibleDatasetMetasImpl :: EffectFn1 ChartInstance (Array Foreign)
+foreign import getVisibleDatasetCountImpl :: EffectFn1 ChartInstance Int
 
 -- #25 — Chart.js static registration / lookup APIs
 foreign import chartRegisterImpl :: EffectFn1 (Array Foreign) Unit
@@ -231,6 +233,10 @@ isPluginEnabled = runEffectFn2 isPluginEnabledImpl
 -- | filtered to only the visible datasets and sorted in draw order.
 getSortedVisibleDatasetMetas :: ChartInstance -> Effect (Array Foreign)
 getSortedVisibleDatasetMetas = runEffectFn1 getSortedVisibleDatasetMetasImpl
+
+-- | Return the number of currently visible datasets.
+getVisibleDatasetCount :: ChartInstance -> Effect Int
+getVisibleDatasetCount = runEffectFn1 getVisibleDatasetCountImpl
 
 -- | Register one or more Chart.js components (controllers, plugins,
 -- | scales, or elements) globally. Each item must be a JS object the

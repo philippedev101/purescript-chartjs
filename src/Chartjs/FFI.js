@@ -263,6 +263,10 @@ export const getSortedVisibleDatasetMetasImpl = function (chart) {
   return chart.getSortedVisibleDatasetMetas();
 };
 
+export const getVisibleDatasetCountImpl = function (chart) {
+  return chart.getVisibleDatasetCount();
+};
+
 // #25 — Chart.js static registration / lookup APIs
 
 // Chart.register and Chart.unregister are variadic (...items). The PS

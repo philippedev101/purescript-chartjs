@@ -1427,6 +1427,110 @@ test("#28 datalabels coexists with overlay-merged fields on the same dataset", (
   FFI.destroyChartImpl(chartCo);
 });
 
+// ============================================================================
+// #30 Mixed charts — per-dataset type override
+// ============================================================================
+
+test("#30 mixed chart: bar dataset with type override inside a line chart", () => {
+  const canvasMix = makeCanvas();
+  const cfg = {
+    type: "line",
+    data: {
+      labels: ["A", "B", "C"],
+      datasets: [
+        { label: "line-ds", data: [1, 2, 3] },
+        { label: "bar-ds", data: [4, 5, 6], type: "bar" },
+      ],
+    },
+    options: { responsive: false, animation: false, events: [] },
+  };
+
+  const chartMix = FFI.createChartImpl(canvasMix, cfg);
+
+  // Line dataset inherits top-level type
+  expect(chartMix.data.datasets[0].type).toBeUndefined();
+  // Bar dataset has its own type
+  expect(chartMix.data.datasets[1].type).toBe("bar");
+  // Chart rendered without error — both controllers loaded
+  expect(chartMix.data.datasets.length).toBe(2);
+
+  FFI.destroyChartImpl(chartMix);
+});
+
+// ============================================================================
+// #32 segment on JSON path + #33 getVisibleDatasetCount
+// ============================================================================
+
+test("#32 segment field survives on the JSON path (no overlay needed)", () => {
+  // Previously segment went through the overlay path exclusively.
+  // After #32 it goes through the JSON path via unsafeCoerce, same
+  // as datalabels. Function properties survive because no JSON.stringify.
+  const canvasSeg = makeCanvas();
+  const mySegment = {
+    borderColor(ctx) {
+      return ctx && ctx.p1DataIndex % 2 === 0 ? "#ff0000" : "#0000ff";
+    },
+    borderDash: [6, 4],
+  };
+
+  const cfg = {
+    type: "line",
+    data: {
+      labels: ["a", "b", "c", "d"],
+      datasets: [{ label: "seg", data: [1, 2, 3, 4], segment: mySegment }],
+    },
+    options: { responsive: false, animation: false, events: [] },
+  };
+
+  // Use plain createChartImpl (NOT createChartWithCallbacksImpl) to
+  // prove no overlay path is needed.
+  const chartSeg = FFI.createChartImpl(canvasSeg, cfg);
+
+  expect(chartSeg.data.datasets[0].segment).toBe(mySegment);
+  expect(typeof chartSeg.data.datasets[0].segment.borderColor).toBe(
+    "function",
+  );
+  expect(chartSeg.data.datasets[0].segment.borderDash).toEqual([6, 4]);
+  expect(
+    chartSeg.data.datasets[0].segment.borderColor({ p1DataIndex: 0 }),
+  ).toBe("#ff0000");
+
+  FFI.destroyChartImpl(chartSeg);
+});
+
+test("#33 getVisibleDatasetCountImpl returns the visible dataset count", () => {
+  const canvasVis = makeCanvas();
+  const cfg = {
+    type: "bar",
+    data: {
+      labels: ["A", "B"],
+      datasets: [
+        { label: "ds1", data: [1, 2] },
+        { label: "ds2", data: [3, 4] },
+        { label: "ds3", data: [5, 6] },
+      ],
+    },
+    options: { responsive: false, animation: false, events: [] },
+  };
+
+  const chartVis = FFI.createChartImpl(canvasVis, cfg);
+
+  // All three datasets visible initially
+  expect(FFI.getVisibleDatasetCountImpl(chartVis)).toBe(3);
+
+  // Hide one dataset
+  FFI.setDatasetVisibilityImpl(chartVis, 1, false);
+  chartVis.update();
+  expect(FFI.getVisibleDatasetCountImpl(chartVis)).toBe(2);
+
+  // Restore it
+  FFI.setDatasetVisibilityImpl(chartVis, 1, true);
+  chartVis.update();
+  expect(FFI.getVisibleDatasetCountImpl(chartVis)).toBe(3);
+
+  FFI.destroyChartImpl(chartVis);
+});
+
 test("destroyChartImpl marks the chart as destroyed", () => {
   // Chart.js sets various internal state on destroy. Rather than testing
   // internals, verify that destroying twice doesn't crash the second call

@@ -902,7 +902,11 @@ type ParsingConfig =
 -- | can be extended with identity fields (label/data) to form `Dataset`, or
 -- | closed (with `()`) to form `DatasetDefaults`.
 type DatasetCommonRow r =
-  ( parsing :: Maybe ParsingConfig
+  ( -- Mixed charts (#30): per-dataset type override. `Nothing` inherits
+    -- from the chart-level `ChartConfig.chartType`. Set to e.g.
+    -- `Just Bar` to render a bar dataset inside a line chart.
+    chartType :: Maybe ChartType
+  , parsing :: Maybe ParsingConfig
   -- Common styling (#21: colors scriptable + indexable;
   -- #22: borderWidth scriptable + indexable)
   , backgroundColor :: Maybe (ScriptableIndexable Color)
@@ -918,29 +922,27 @@ type DatasetCommonRow r =
   , hoverBorderColor :: Maybe (ScriptableIndexable Color)
   , hoverBorderWidth :: Maybe (ScriptableIndexable Number)
   -- Line / Radar
-  -- #22: `fill` is Scriptable<Fill> in Chart.js TS. Other line-styling
-  -- scalars (tension, stepped, spanGaps, showLine, borderCapStyle,
-  -- borderDash*, borderJoinStyle, cubicInterpolationMode) are kept
-  -- non-scriptable: Chart.js types them as scriptable but per-element
-  -- scripting of line-join/dash pattern is never a real use case, and
-  -- the bar vs line vs radar interfaces disagree on whether they're
-  -- indexable — a precise mapping would need chart-type-parameterised
-  -- rows this library doesn't do.
+  -- #22: `fill` is Scriptable<Fill>. #31: remaining line-styling fields
+  -- now scriptable too. Line-chart TS types them as Scriptable-only;
+  -- radar TS types them as ScriptableAndArray. We preserve the existing
+  -- indexability dimension (borderJoinStyle was already Indexable →
+  -- now ScriptableIndexable; the rest were plain scalars → Scriptable).
+  -- tension, stepped, spanGaps, showLine are NOT scriptable in Chart.js.
   , fill :: Maybe (Scriptable Fill)
   , tension :: Maybe Number
-  , cubicInterpolationMode :: Maybe CubicInterpolationMode
+  , cubicInterpolationMode :: Maybe (Scriptable CubicInterpolationMode)
   , stepped :: Maybe Stepped
   , spanGaps :: Maybe SpanGaps
   , showLine :: Maybe Boolean
-  , borderCapStyle :: Maybe CapStyle
-  , borderDash :: Maybe (Array Number)
-  , borderDashOffset :: Maybe Number
-  , borderJoinStyle :: Maybe (Indexable JoinStyle)
+  , borderCapStyle :: Maybe (Scriptable CapStyle)
+  , borderDash :: Maybe (Scriptable (Array Number))
+  , borderDashOffset :: Maybe (Scriptable Number)
+  , borderJoinStyle :: Maybe (ScriptableIndexable JoinStyle)
   -- Line hover
-  , hoverBorderCapStyle :: Maybe CapStyle
-  , hoverBorderDash :: Maybe (Array Number)
-  , hoverBorderDashOffset :: Maybe Number
-  , hoverBorderJoinStyle :: Maybe (Indexable JoinStyle)
+  , hoverBorderCapStyle :: Maybe (Scriptable CapStyle)
+  , hoverBorderDash :: Maybe (Scriptable (Array Number))
+  , hoverBorderDashOffset :: Maybe (Scriptable Number)
+  , hoverBorderJoinStyle :: Maybe (ScriptableIndexable JoinStyle)
   -- Point properties (line, radar, scatter) — all scriptable + indexable
   , pointStyle :: Maybe (ScriptableIndexable PointStyle)
   , pointRadius :: Maybe (ScriptableIndexable Number)
@@ -1632,6 +1634,7 @@ defaultDataset :: Dataset
 defaultDataset =
   { label: ""
   , "data": []
+  , chartType: Nothing
   , parsing: Nothing
   , backgroundColor: Nothing
   , borderColor: Nothing
@@ -2161,7 +2164,8 @@ defaultOptions =
 -- | as a starting point for per-chart-type defaults in `DatasetsDefaults`.
 defaultDatasetDefaults :: DatasetDefaults
 defaultDatasetDefaults =
-  { parsing: Nothing
+  { chartType: Nothing
+  , parsing: Nothing
   , backgroundColor: Nothing
   , borderColor: Nothing
   , borderWidth: Nothing
