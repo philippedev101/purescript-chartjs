@@ -8,6 +8,7 @@ module Chartjs
   , module Chartjs.FFI
   , module Chartjs.Callbacks
   , module Chartjs.Colors
+  , module Chartjs.Scriptable
   , createChartAuto
   , updateChartAuto
   ) where
@@ -15,10 +16,11 @@ module Chartjs
 import Prelude (Unit)
 
 import Chartjs.Callbacks (Callbacks, ComponentInput, TooltipCallbacks, TickCallback, ActiveElement, LegendItem, Legend, TooltipItem, defaultCallbacks, defaultTooltipCallbacks, simpleInput, callbacksToForeign, hasCallbacks, buildOverlays, hasOverlays)
-import Chartjs.Colors (ColorStop, createLinearGradient, createRadialGradient, createPattern, colorToForeign, indexableColorToForeign, pointStyleToForeign, indexablePointStyleToForeign, extractDatasetOverlays)
+import Chartjs.Colors (ColorStop, createLinearGradient, createRadialGradient, createPattern, colorToForeign, scriptableIndexableColorToForeign, pointStyleToForeign, indexablePointStyleToForeign, scriptableIndexablePointStyleToForeign, extractDatasetOverlay, extractDatasetOverlays, extractDatasetsDefaultsOverlay)
 import Chartjs.Config (toChartJsConfig)
-import Chartjs.FFI (ChartInstance, createChart, updateChart, destroyChart, createChartWithCallbacks, updateChartWithCallbacks, stopChart, toBase64Image, setDatasetVisibility, isDatasetVisible, hideDataset, showDataset, renderChart, resetChart, resizeChart, clearChart, getDatasetMeta, getElementsAtEventForMode, interactionOptionsToForeign)
-import Chartjs.Types (ChartConfig, ChartOptions, ChartType(..), ColorsPluginOptions, Dataset, DatasetCommonRow, DatasetDefaults, DatasetsDefaults, FontWeight(..), InteractionItem, InteractionOptions, LineHeight(..), PointStyle(..), Radius, ParsingConfig, ScaleMinMax(..), Color(..), CanvasGradient, CanvasPattern, css, chartTypeToString, defaultColorsPluginOptions, defaultConfig, defaultDataset, defaultDatasetDefaults, defaultDatasetsDefaults, defaultInteractionOptions, defaultOptions, defaultParsingConfig, psImage)
+import Chartjs.FFI (ChartInstance, createChart, updateChart, destroyChart, createChartWithCallbacks, updateChartWithCallbacks, stopChart, toBase64Image, setDatasetVisibility, isDatasetVisible, hideDataset, showDataset, renderChart, resetChart, resizeChart, clearChart, getDatasetMeta, getElementsAtEventForMode, interactionOptionsToForeign, toggleDataVisibility, getDataVisibility, getActiveElements, setActiveElements, isPluginEnabled, getSortedVisibleDatasetMetas, chartRegister, chartUnregister, getChartByElement, getChartByCanvasId, chartRegistry)
+import Chartjs.Scriptable (scriptableToForeign, scriptableIndexableToForeign, hasScriptable, hasScriptableIndexable)
+import Chartjs.Types (ChartConfig, ChartOptions, ChartType(..), ColorsPluginOptions, Dataset, DatasetCommonRow, DatasetDefaults, DatasetsDefaults, FontWeight(..), InteractionItem, InteractionOptions, LineHeight(..), PointStyle(..), Radius, ParsingConfig, ScaleMinMax(..), Scriptable(..), ScriptableContext, ScriptableIndexable(..), Color(..), CanvasGradient, CanvasPattern, css, chartTypeToString, defaultColorsPluginOptions, defaultConfig, defaultDataset, defaultDatasetDefaults, defaultDatasetsDefaults, defaultInteractionOptions, defaultOptions, defaultParsingConfig, psImage, scriptableValue, scriptableFn, siValue, siArray, siFn)
 import Data.Maybe (Maybe)
 import Effect (Effect)
 import Web.HTML.HTMLElement (HTMLElement)

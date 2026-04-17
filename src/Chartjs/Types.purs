@@ -28,6 +28,15 @@ module Chartjs.Types
   , AnimationSetting(..)
   , ScaleDisplay(..)
   , ScaleMinMax(..)
+  -- Scriptable Options (#20)
+  , ScriptableContext
+  , Scriptable(..)
+  , ScriptableIndexable(..)
+  , scriptableValue
+  , scriptableFn
+  , siValue
+  , siArray
+  , siFn
   -- Union Types
   , SpanGaps(..)
   , Clip(..)
@@ -164,14 +173,27 @@ import Web.HTML.HTMLImageElement (HTMLImageElement)
 -- Chart Type
 -- ============================================================================
 
--- | Supported Chart.js chart types.
-data ChartType = Line | Bar | Pie | Doughnut | Radar | Scatter | Bubble | PolarArea
+-- | Supported Chart.js chart types. The 8 named constructors cover all
+-- | built-in types; `CustomType` is an escape hatch for chart types
+-- | registered at runtime via `Chart.register(MyController)`, where
+-- | `MyController` is a controller class (not a plugin) that defines a
+-- | new `id` such as `"financial"`, `"candlestick"`, or a custom
+-- | doughnut variant. The wrapped string in `CustomType` must match the
+-- | controller's `id` field so Chart.js can look it up at draw time.
+-- | Pairs naturally with roadmap item #25's registration FFI bindings,
+-- | but useful standalone for any consumer who has registered a
+-- | controller via raw JS.
+data ChartType
+  = Line | Bar | Pie | Doughnut | Radar | Scatter | Bubble | PolarArea
+  | CustomType String
 
 derive instance Eq ChartType
 derive instance Generic ChartType _
 instance Show ChartType where show = genericShow
 
--- | Convert to the Chart.js string representation.
+-- | Convert to the Chart.js string representation. `CustomType` passes
+-- | the wrapped string through unchanged — Chart.js looks up the
+-- | corresponding registered controller at runtime.
 chartTypeToString :: ChartType -> String
 chartTypeToString = case _ of
   Line -> "line"
@@ -182,6 +204,7 @@ chartTypeToString = case _ of
   Scatter -> "scatter"
   Bubble -> "bubble"
   PolarArea -> "polarArea"
+  CustomType s -> s
 
 -- ============================================================================
 -- Common Enums
@@ -526,6 +549,75 @@ instance Show a => Show (Indexable a) where
   show (Single a) = "(Single " <> show a <> ")"
   show (PerItem arr) = "(PerItem " <> show arr <> ")"
 
+-- | Context passed by Chart.js to scriptable option functions at
+-- | resolution time. Mirrors Chart.js's `ScriptableContext<TType>`
+-- | interface. `chart`, `dataset`, `parsed`, and `raw` are left as
+-- | `Foreign` because their shape varies by chart type and parsing
+-- | config — consumers inspect them via `Foreign` operations.
+type ScriptableContext =
+  { active :: Boolean
+  , chart :: Foreign
+  , dataIndex :: Int
+  , dataset :: Foreign
+  , datasetIndex :: Int
+  , mode :: String
+  , parsed :: Foreign
+  , raw :: Foreign
+  , "type" :: String
+  }
+
+-- | A value that Chart.js accepts as either a static value or a
+-- | function computed from the resolution context. Chart.js calls
+-- | `Scriptable` functions once per affected element at draw time
+-- | to pick the concrete value. Use `SVal` for static values and
+-- | `SFn` (or the `scriptableFn` smart constructor) for dynamic ones.
+-- |
+-- | `SFn`-wrapped functions travel through the overlay path: they
+-- | cannot be JSON-serialized, so the chart must be created via
+-- | `createChartWithCallbacks` or `createChartAuto` for the dynamic
+-- | form to take effect. `SVal`-only configurations serialize as
+-- | plain JSON and work with the base `createChart` path.
+data Scriptable a
+  = SVal a
+  | SFn (ScriptableContext -> a)
+
+-- `SFn` wraps a PS closure with no intrinsic equality — two `SFn`
+-- values always compare not-equal. Mirrors the `Color` / `PointStyle`
+-- treatment of opaque constructors.
+instance Eq a => Eq (Scriptable a) where
+  eq (SVal a) (SVal b) = a == b
+  eq _ _ = false
+
+instance Show a => Show (Scriptable a) where
+  show (SVal a) = "(SVal " <> show a <> ")"
+  show (SFn _) = "(SFn <function>)"
+
+-- | Chart.js's `ScriptableAndArray<T, TContext>` — a value that can be
+-- | a single value, a per-item array, or a scriptable function. Note
+-- | that Chart.js does **not** allow function entries inside the
+-- | array form, so this is a flat ADT rather than
+-- | `Indexable (Scriptable a)`.
+-- |
+-- | Like `Scriptable`, the `SIFn` form cannot be JSON-serialized and
+-- | travels through the overlay path — the chart must be created via
+-- | `createChartAuto` (or `createChartWithCallbacks`) for an `SIFn`
+-- | value to take effect. `SIVal` / `SIArray` serialize as plain JSON
+-- | and work with the base `createChart` path.
+data ScriptableIndexable a
+  = SIVal a
+  | SIArray (Array a)
+  | SIFn (ScriptableContext -> a)
+
+instance Eq a => Eq (ScriptableIndexable a) where
+  eq (SIVal a) (SIVal b) = a == b
+  eq (SIArray a) (SIArray b) = a == b
+  eq _ _ = false
+
+instance Show a => Show (ScriptableIndexable a) where
+  show (SIVal a) = "(SIVal " <> show a <> ")"
+  show (SIArray arr) = "(SIArray " <> show arr <> ")"
+  show (SIFn _) = "(SIFn <function>)"
+
 -- | Data point formats supported by Chart.js.
 data DataPoint
   = Value Number
@@ -811,21 +903,30 @@ type ParsingConfig =
 -- | closed (with `()`) to form `DatasetDefaults`.
 type DatasetCommonRow r =
   ( parsing :: Maybe ParsingConfig
-  -- Common styling
-  , backgroundColor :: Maybe (Indexable Color)
-  , borderColor :: Maybe (Indexable Color)
-  , borderWidth :: Maybe (Indexable BarBorderWidth)
+  -- Common styling (#21: colors scriptable + indexable;
+  -- #22: borderWidth scriptable + indexable)
+  , backgroundColor :: Maybe (ScriptableIndexable Color)
+  , borderColor :: Maybe (ScriptableIndexable Color)
+  , borderWidth :: Maybe (ScriptableIndexable BarBorderWidth)
   , hidden :: Maybe Boolean
   , order :: Maybe Int
   , stack :: Maybe String
   , clip :: Maybe Clip
   , indexAxis :: Maybe Axis
   -- Hover (common)
-  , hoverBackgroundColor :: Maybe (Indexable Color)
-  , hoverBorderColor :: Maybe (Indexable Color)
-  , hoverBorderWidth :: Maybe (Indexable Number)
+  , hoverBackgroundColor :: Maybe (ScriptableIndexable Color)
+  , hoverBorderColor :: Maybe (ScriptableIndexable Color)
+  , hoverBorderWidth :: Maybe (ScriptableIndexable Number)
   -- Line / Radar
-  , fill :: Maybe Fill
+  -- #22: `fill` is Scriptable<Fill> in Chart.js TS. Other line-styling
+  -- scalars (tension, stepped, spanGaps, showLine, borderCapStyle,
+  -- borderDash*, borderJoinStyle, cubicInterpolationMode) are kept
+  -- non-scriptable: Chart.js types them as scriptable but per-element
+  -- scripting of line-join/dash pattern is never a real use case, and
+  -- the bar vs line vs radar interfaces disagree on whether they're
+  -- indexable — a precise mapping would need chart-type-parameterised
+  -- rows this library doesn't do.
+  , fill :: Maybe (Scriptable Fill)
   , tension :: Maybe Number
   , cubicInterpolationMode :: Maybe CubicInterpolationMode
   , stepped :: Maybe Stepped
@@ -840,49 +941,49 @@ type DatasetCommonRow r =
   , hoverBorderDash :: Maybe (Array Number)
   , hoverBorderDashOffset :: Maybe Number
   , hoverBorderJoinStyle :: Maybe (Indexable JoinStyle)
-  -- Point properties (line, radar, scatter)
-  , pointStyle :: Maybe (Indexable PointStyle)
-  , pointRadius :: Maybe (Indexable Number)
-  , pointBackgroundColor :: Maybe (Indexable Color)
-  , pointBorderColor :: Maybe (Indexable Color)
-  , pointBorderWidth :: Maybe (Indexable Number)
-  , pointHitRadius :: Maybe (Indexable Number)
-  , pointRotation :: Maybe (Indexable Number)
+  -- Point properties (line, radar, scatter) — all scriptable + indexable
+  , pointStyle :: Maybe (ScriptableIndexable PointStyle)
+  , pointRadius :: Maybe (ScriptableIndexable Number)
+  , pointBackgroundColor :: Maybe (ScriptableIndexable Color)
+  , pointBorderColor :: Maybe (ScriptableIndexable Color)
+  , pointBorderWidth :: Maybe (ScriptableIndexable Number)
+  , pointHitRadius :: Maybe (ScriptableIndexable Number)
+  , pointRotation :: Maybe (ScriptableIndexable Number)
   -- Point hover
-  , pointHoverRadius :: Maybe (Indexable Number)
-  , pointHoverBackgroundColor :: Maybe (Indexable Color)
-  , pointHoverBorderColor :: Maybe (Indexable Color)
-  , pointHoverBorderWidth :: Maybe (Indexable Number)
+  , pointHoverRadius :: Maybe (ScriptableIndexable Number)
+  , pointHoverBackgroundColor :: Maybe (ScriptableIndexable Color)
+  , pointHoverBorderColor :: Maybe (ScriptableIndexable Color)
+  , pointHoverBorderWidth :: Maybe (ScriptableIndexable Number)
   -- Bar
   , barPercentage :: Maybe Number
   , categoryPercentage :: Maybe Number
   , barThickness :: Maybe BarThickness
   , maxBarThickness :: Maybe Number
   , minBarLength :: Maybe Number
-  , borderSkipped :: Maybe (Indexable BorderSkipped)
-  , borderRadius :: Maybe (Indexable BarBorderRadius)
-  , inflateAmount :: Maybe (Indexable Number)
+  , borderSkipped :: Maybe (ScriptableIndexable BorderSkipped)
+  , borderRadius :: Maybe (ScriptableIndexable BarBorderRadius)
+  , inflateAmount :: Maybe (ScriptableIndexable Number)
   , grouped :: Maybe Boolean
-  , base :: Maybe (Indexable Number)
+  , base :: Maybe (ScriptableIndexable Number)
   , skipNull :: Maybe Boolean
   -- Bar hover
-  , hoverBorderRadius :: Maybe (Indexable BarBorderRadius)
+  , hoverBorderRadius :: Maybe (ScriptableIndexable BarBorderRadius)
   -- Pie / Doughnut
   , circumference :: Maybe Number
-  , rotation :: Maybe (Indexable Number)
-  , offset :: Maybe (Indexable Number)
+  , rotation :: Maybe (ScriptableIndexable Number)
+  , offset :: Maybe (ScriptableIndexable Number)
   , spacing :: Maybe Number
-  , hoverOffset :: Maybe (Indexable Number)
+  , hoverOffset :: Maybe (ScriptableIndexable Number)
   , weight :: Maybe Number
   -- Arc styling (Pie, Doughnut, PolarArea)
-  , borderAlign :: Maybe (Indexable BorderAlign)
+  , borderAlign :: Maybe (ScriptableIndexable BorderAlign)
   -- PolarArea
-  , circular :: Maybe (Indexable Boolean)
+  , circular :: Maybe (ScriptableIndexable Boolean)
   , angle :: Maybe Number              -- PolarArea arc angle (default: circumference / arc count)
   -- Bubble
-  , radius :: Maybe (Indexable Number)
-  , hitRadius :: Maybe (Indexable Number)
-  , hoverRadius :: Maybe (Indexable Number)
+  , radius :: Maybe (ScriptableIndexable Number)
+  , hitRadius :: Maybe (ScriptableIndexable Number)
+  , hoverRadius :: Maybe (ScriptableIndexable Number)
   -- Animation overrides (dataset-level). Resolves against chart-level
   -- defaults in `ChartOptions` when unset. Animation callbacks
   -- (`onProgress` / `onComplete`) are NOT configurable per-dataset —
@@ -898,8 +999,33 @@ type DatasetCommonRow r =
   , animation :: Maybe AnimationSetting
   , animations :: Maybe AnimationsConfig
   , transitions :: Maybe TransitionsConfig
+  -- Per-segment line styling (#23). Line charts only. The expected
+  -- shape is a JS object with one or more of `borderColor`,
+  -- `borderWidth`, `borderDash`, `borderDashOffset`, `borderCapStyle`,
+  -- `borderJoinStyle`, `backgroundColor` — each can be either a static
+  -- value OR a function `(ctx: SegmentContext) => value` that picks
+  -- a value based on the segment's data context (e.g. dashed lines
+  -- between null points, color thresholds).
+  --
+  -- Because the function form contains JS callables, the field is
+  -- typed as `Foreign` and routes through the overlay path. Build via
+  -- `unsafeToForeign { borderColor: ctx -> ..., borderDash: [...] }`
+  -- and ensure the chart goes through `createChartWithCallbacks` (or
+  -- `createChartAuto`, which auto-detects). Reference the Chart.js
+  -- segment styling docs for the SegmentContext shape.
+  , segment :: Maybe Foreign
+  -- Third-party plugins (#28). Typed as `Foreign` because the plugin's
+  -- option objects are heavily scriptable (18/20 options) and contain
+  -- function-typed fields (`formatter`, `listeners`). Consumers build
+  -- via `unsafeToForeign { color: "red", formatter: \v ctx -> show v,
+  -- ... }`. Function properties survive the encoder because the config
+  -- object is passed directly to `new Chart()` (no `JSON.stringify`),
+  -- so no overlay path is needed — works with both `createChart` and
+  -- `createChartAuto`. The per-dataset `datalabels` field overrides
+  -- the chart-level `options.plugins.datalabels` config.
+  , datalabels :: Maybe Foreign
   -- Misc
-  , drawActiveElementsOnTop :: Maybe (Indexable Boolean)
+  , drawActiveElementsOnTop :: Maybe (ScriptableIndexable Boolean)
   , xAxisID :: Maybe String
   , yAxisID :: Maybe String
   | r
@@ -1215,6 +1341,7 @@ type PluginsConfig =
   , decimation :: Maybe DecimationConfig
   , filler :: Maybe FillerConfig
   , colors :: Maybe ColorsPluginOptions
+  , datalabels :: Maybe Foreign
   }
 
 -- ============================================================================
@@ -1471,6 +1598,19 @@ type ChartConfig =
   , yLabels :: Maybe (Array String)  -- alternative y-axis labels
   , datasets :: Array Dataset
   , options :: ChartOptions
+  -- | Inline plugin objects passed to Chart.js's `new Chart(canvas, config)`
+  -- | constructor at the top level (not nested in `options`). Each entry
+  -- | is a raw JS plugin object — typically `{ id: "my-plugin",
+  -- | beforeDraw(chart, args, options) {...}, ... }`. Because plugin
+  -- | objects contain function fields, they cannot be JSON-serialized
+  -- | and must go through the overlay merge: build via `unsafeToForeign`
+  -- | and route the chart through `createChartWithCallbacks` (or
+  -- | `createChartAuto`, which auto-detects). The library does not
+  -- | model plugin lifecycle hooks at the type level — consumers
+  -- | building inline plugins should reference Chart.js's plugin API
+  -- | docs directly. For registered (global) plugins, use
+  -- | `Chart.register` from `Chartjs.FFI` instead.
+  , plugins :: Maybe (Array Foreign)
   }
 
 -- ============================================================================
@@ -1556,6 +1696,8 @@ defaultDataset =
   , animation: Nothing
   , animations: Nothing
   , transitions: Nothing
+  , segment: Nothing
+  , datalabels: Nothing
   , drawActiveElementsOnTop: Nothing
   , xAxisID: Nothing
   , yAxisID: Nothing
@@ -1833,6 +1975,7 @@ defaultPluginsConfig =
   , decimation: Nothing
   , filler: Nothing
   , colors: Nothing
+  , datalabels: Nothing
   }
 
 -- | All optional fields set to `Nothing`.
@@ -2082,6 +2225,8 @@ defaultDatasetDefaults =
   , animation: Nothing
   , animations: Nothing
   , transitions: Nothing
+  , segment: Nothing
+  , datalabels: Nothing
   , drawActiveElementsOnTop: Nothing
   , xAxisID: Nothing
   , yAxisID: Nothing
@@ -2109,6 +2254,7 @@ defaultConfig =
   , yLabels: Nothing
   , datasets: []
   , options: defaultOptions
+  , plugins: Nothing
   }
 
 -- ============================================================================
@@ -2122,6 +2268,34 @@ single = Just <<< Single
 -- | Wrap per-item values as an indexable option.
 perItem :: forall a. Array a -> Maybe (Indexable a)
 perItem = Just <<< PerItem
+
+-- | Wrap a static value as a `Scriptable` field value (`Just (SVal a)`).
+-- | Mirrors the `single` / `perItem` convention — returns `Maybe` so the
+-- | result can be dropped directly into a `Maybe (Scriptable a)` record
+-- | field without a manual `Just`. For pattern matching use the raw
+-- | `SVal` constructor instead.
+scriptableValue :: forall a. a -> Maybe (Scriptable a)
+scriptableValue = Just <<< SVal
+
+-- | Wrap a `ScriptableContext -> a` function as a `Scriptable` field value
+-- | (`Just (SFn f)`). Returns `Maybe` for record-literal ergonomics.
+scriptableFn :: forall a. (ScriptableContext -> a) -> Maybe (Scriptable a)
+scriptableFn = Just <<< SFn
+
+-- | `ScriptableIndexable` field value wrapping a single static value
+-- | (`Just (SIVal a)`). Returns `Maybe` for record-literal ergonomics.
+siValue :: forall a. a -> Maybe (ScriptableIndexable a)
+siValue = Just <<< SIVal
+
+-- | `ScriptableIndexable` field value wrapping a per-item array
+-- | (`Just (SIArray xs)`). Returns `Maybe` for record-literal ergonomics.
+siArray :: forall a. Array a -> Maybe (ScriptableIndexable a)
+siArray = Just <<< SIArray
+
+-- | `ScriptableIndexable` field value wrapping a `ScriptableContext -> a`
+-- | function (`Just (SIFn f)`). Returns `Maybe` for record-literal ergonomics.
+siFn :: forall a. (ScriptableContext -> a) -> Maybe (ScriptableIndexable a)
+siFn = Just <<< SIFn
 
 -- | Convert plain numbers to DataPoint values.
 fromNumbers :: Array Number -> Array DataPoint

@@ -22,7 +22,7 @@ module Chartjs.Callbacks
 
 import Prelude
 
-import Chartjs.Colors (extractDatasetOverlays)
+import Chartjs.Colors (extractDatasetOverlays, extractDatasetsDefaultsOverlay)
 import Chartjs.FFI (ChartInstance)
 import Data.Array as Array
 import Data.Maybe (Maybe(..), isJust)
@@ -54,13 +54,33 @@ foreign import data TooltipItem :: Type
 -- | Scale lifecycle callback: receives the scale/axis object as Foreign.
 type ScaleCallback = EffectFn1 Foreign Unit
 
--- | Scale lifecycle callbacks for a single scale axis.
--- | These are set directly on the scale config (not nested under ticks/grid).
+-- | Scale lifecycle callbacks for a single scale axis. These are set
+-- | directly on the scale config (not nested under ticks/grid).
+-- |
+-- | The four high-value callbacks (`afterBuildTicks`, `beforeFit`,
+-- | `afterFit`, `afterDataLimits`) shipped with roadmap item #13. The
+-- | remaining 10 (the `before*` / `after*` pairs around update,
+-- | dimensions, data limits, build ticks, tick-to-label conversion,
+-- | and label rotation) shipped with #26 — Chart.js fires them at
+-- | every step of the scale's lifecycle, but in practice they're only
+-- | needed for advanced custom scales or debugging.
 type ScaleLifecycleCallbacks =
-  { afterBuildTicks :: Maybe ScaleCallback
+  { -- The high-value four (#13)
+    afterBuildTicks :: Maybe ScaleCallback
   , beforeFit :: Maybe ScaleCallback
   , afterFit :: Maybe ScaleCallback
   , afterDataLimits :: Maybe ScaleCallback
+  -- The remaining 10 (#26)
+  , beforeUpdate :: Maybe ScaleCallback
+  , afterUpdate :: Maybe ScaleCallback
+  , beforeSetDimensions :: Maybe ScaleCallback
+  , afterSetDimensions :: Maybe ScaleCallback
+  , beforeDataLimits :: Maybe ScaleCallback
+  , beforeBuildTicks :: Maybe ScaleCallback
+  , beforeTickToLabelConversion :: Maybe ScaleCallback
+  , afterTickToLabelConversion :: Maybe ScaleCallback
+  , beforeCalculateLabelRotation :: Maybe ScaleCallback
+  , afterCalculateLabelRotation :: Maybe ScaleCallback
   }
 
 -- | Tick formatting callback: (value, index, ticks) -> formatted label
@@ -176,6 +196,16 @@ defaultScaleLifecycleCallbacks =
   , beforeFit: Nothing
   , afterFit: Nothing
   , afterDataLimits: Nothing
+  , beforeUpdate: Nothing
+  , afterUpdate: Nothing
+  , beforeSetDimensions: Nothing
+  , afterSetDimensions: Nothing
+  , beforeDataLimits: Nothing
+  , beforeBuildTicks: Nothing
+  , beforeTickToLabelConversion: Nothing
+  , afterTickToLabelConversion: Nothing
+  , beforeCalculateLabelRotation: Nothing
+  , afterCalculateLabelRotation: Nothing
   }
 
 -- ============================================================================
@@ -201,22 +231,37 @@ callbacksToForeign :: Callbacks -> Foreign
 callbacksToForeign cb = unsafeToForeign $ Object.fromFoldable $ callbackPairsFromCallbacks cb
 
 -- | Build a combined overlays object containing callbacks plus dataset
--- | overlays (non-CSS colors and image point styles). This is the main
--- | entry point for the FFI merge function.
+-- | overlays (non-CSS colors, scriptable color functions, image point
+-- | styles, per-segment line styling), plus per-chart-type dataset-
+-- | defaults overlays (same categories at `options.datasets.{type}`),
+-- | plus inline plugins (#24). This is the main entry point for the
+-- | FFI merge function.
 buildOverlays :: Callbacks -> ChartConfig -> Foreign
 buildOverlays cb cfg =
   let
     callbackPairs = callbackPairsFromCallbacks cb
     datasetPair = extractDatasetOverlays cfg.datasets <#>
       \overlays -> Tuple "datasetOverlays" (unsafeToForeign overlays)
+    datasetsDefaultsPair = cfg.options.datasets >>= extractDatasetsDefaultsOverlay <#>
+      \overlay -> Tuple "datasetsDefaultsOverlay" overlay
+    pluginsPair = cfg.plugins <#>
+      \plugins -> Tuple "plugins" (unsafeToForeign plugins)
   in
     unsafeToForeign $ Object.fromFoldable $ Array.catMaybes
-      (map Just callbackPairs <> [datasetPair])
+      (map Just callbackPairs <> [datasetPair, datasetsDefaultsPair, pluginsPair])
 
--- | Check if there are any overlays that need to be merged (callbacks,
--- | non-CSS colors, or image point styles).
+-- | Check if there are any overlays that need to be merged. Returns
+-- | `true` for any of: callbacks, non-CSS colors (gradient/pattern),
+-- | scriptable color functions (`SIFn`), image point styles, per-segment
+-- | line styling, per-chart-type dataset-defaults overlays under
+-- | `options.datasets`, or inline plugins. Drives the `createChartAuto`
+-- | routing decision.
 hasOverlays :: Callbacks -> ChartConfig -> Boolean
-hasOverlays cb cfg = hasCallbacks cb || isJust (extractDatasetOverlays cfg.datasets)
+hasOverlays cb cfg =
+  hasCallbacks cb
+    || isJust (extractDatasetOverlays cfg.datasets)
+    || isJust (cfg.options.datasets >>= extractDatasetsDefaultsOverlay)
+    || isJust cfg.plugins
 
 -- Internal helper: extract callback pairs without wrapping in Object
 callbackPairsFromCallbacks :: Callbacks -> Array (Tuple String Foreign)
@@ -269,8 +314,20 @@ callbackPairsFromCallbacks cb = Array.catMaybes
 -- | including only non-Nothing fields.
 scaleLifecycleToForeign :: ScaleLifecycleCallbacks -> Foreign
 scaleLifecycleToForeign slc = unsafeToForeign $ Object.fromFoldable $ Array.catMaybes
+  -- The high-value four (#13)
   [ slc.afterBuildTicks <#> \f -> Tuple "afterBuildTicks" (unsafeToForeign f)
   , slc.beforeFit <#> \f -> Tuple "beforeFit" (unsafeToForeign f)
   , slc.afterFit <#> \f -> Tuple "afterFit" (unsafeToForeign f)
   , slc.afterDataLimits <#> \f -> Tuple "afterDataLimits" (unsafeToForeign f)
+  -- The remaining 10 (#26)
+  , slc.beforeUpdate <#> \f -> Tuple "beforeUpdate" (unsafeToForeign f)
+  , slc.afterUpdate <#> \f -> Tuple "afterUpdate" (unsafeToForeign f)
+  , slc.beforeSetDimensions <#> \f -> Tuple "beforeSetDimensions" (unsafeToForeign f)
+  , slc.afterSetDimensions <#> \f -> Tuple "afterSetDimensions" (unsafeToForeign f)
+  , slc.beforeDataLimits <#> \f -> Tuple "beforeDataLimits" (unsafeToForeign f)
+  , slc.beforeBuildTicks <#> \f -> Tuple "beforeBuildTicks" (unsafeToForeign f)
+  , slc.beforeTickToLabelConversion <#> \f -> Tuple "beforeTickToLabelConversion" (unsafeToForeign f)
+  , slc.afterTickToLabelConversion <#> \f -> Tuple "afterTickToLabelConversion" (unsafeToForeign f)
+  , slc.beforeCalculateLabelRotation <#> \f -> Tuple "beforeCalculateLabelRotation" (unsafeToForeign f)
+  , slc.afterCalculateLabelRotation <#> \f -> Tuple "afterCalculateLabelRotation" (unsafeToForeign f)
   ]

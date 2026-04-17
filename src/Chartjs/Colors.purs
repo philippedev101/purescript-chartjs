@@ -7,15 +7,20 @@ module Chartjs.Colors
   , createRadialGradient
   , createPattern
   , colorToForeign
-  , indexableColorToForeign
+  , scriptableIndexableColorToForeign
   , pointStyleToForeign
   , indexablePointStyleToForeign
+  , scriptableIndexablePointStyleToForeign
+  , extractDatasetOverlay
   , extractDatasetOverlays
+  , extractDatasetsDefaultsOverlay
   ) where
 
 import Prelude
 
-import Chartjs.Types (CanvasGradient, CanvasPattern, Color(..), Dataset, Indexable(..), PointStyle(..), pointStyleToString)
+import Chartjs.Scriptable (hasScriptable, hasScriptableIndexable, scriptableIndexableToForeign, scriptableToForeign)
+import Chartjs.Types (BarBorderRadius(..), BarBorderWidth(..), BorderAlign, BorderSkipped(..), CanvasGradient, CanvasPattern, Color(..), DatasetCommonRow, DatasetsDefaults, Fill(..), Indexable(..), PointStyle(..), Scriptable, ScriptableIndexable(..), borderAlignToString, borderSkippedToString, pointStyleToString)
+import Data.Int (toNumber)
 import Data.Array as Array
 import Data.Maybe (Maybe(..))
 import Data.Tuple (Tuple(..))
@@ -74,11 +79,13 @@ colorToForeign = case _ of
   GradientColor g -> unsafeToForeign g
   PatternColor p -> unsafeToForeign p
 
--- | Convert an Indexable Color to Foreign.
-indexableColorToForeign :: Indexable Color -> Foreign
-indexableColorToForeign = case _ of
-  Single c -> colorToForeign c
-  PerItem cs -> unsafeToForeign (map colorToForeign cs)
+-- | Convert a `ScriptableIndexable Color` to Foreign. `SIVal` / `SIArray`
+-- | pass through `colorToForeign` directly; `SIFn` is wrapped as a JS
+-- | closure via `Chartjs.Scriptable.scriptableIndexableToForeign` so the
+-- | color returned by the PS function is `colorToForeign`-encoded before
+-- | Chart.js sees it.
+scriptableIndexableColorToForeign :: ScriptableIndexable Color -> Foreign
+scriptableIndexableColorToForeign = scriptableIndexableToForeign colorToForeign
 
 -- | Convert a PointStyle to a Foreign value for direct JS use. String
 -- | variants become strings, `PSFalse` becomes the JS boolean `false`, and
@@ -90,43 +97,125 @@ pointStyleToForeign = case _ of
   PSImage f -> f
   ps -> unsafeToForeign (pointStyleToString ps)
 
--- | Convert an `Indexable PointStyle` to Foreign. Single-value and per-item
--- | forms both round-trip via `pointStyleToForeign`, so a mixed array like
--- | `[PSCircle, PSImage img, PSRect]` becomes `["circle", <live ref>, "rect"]`.
+-- | Convert an `Indexable PointStyle` to Foreign. Retained for backwards
+-- | compatibility — new code should use `scriptableIndexablePointStyleToForeign`
+-- | since all PointStyle dataset fields are now `ScriptableIndexable` after
+-- | #22.
 indexablePointStyleToForeign :: Indexable PointStyle -> Foreign
 indexablePointStyleToForeign = case _ of
   Single ps -> pointStyleToForeign ps
   PerItem pss -> unsafeToForeign (map pointStyleToForeign pss)
 
+-- | Convert a `ScriptableIndexable PointStyle` to Foreign. `SIFn` functions
+-- | are wrapped as JS closures whose return value is passed through
+-- | `pointStyleToForeign` so the live Chart.js call site sees an already-
+-- | encoded point style (string or image reference).
+scriptableIndexablePointStyleToForeign :: ScriptableIndexable PointStyle -> Foreign
+scriptableIndexablePointStyleToForeign = scriptableIndexableToForeign pointStyleToForeign
+
 -- ============================================================================
--- Dataset Overlay Extraction (colors + image point styles)
+-- Foreign Encoders for Compound Value Types (#22)
+-- ============================================================================
+-- | These mirror the JSON encoders in `Chartjs.Config` but emit `Foreign`
+-- | values suitable for the overlay merge. They're only invoked at the
+-- | overlay-extraction boundary, never during JSON serialization.
+
+barBorderWidthToForeign :: BarBorderWidth -> Foreign
+barBorderWidthToForeign = case _ of
+  BarBorderWidthUniform n -> unsafeToForeign n
+  BarBorderWidthPerSide s ->
+    let pairs = Array.catMaybes
+          [ s.top <#> \v -> Tuple "top" (unsafeToForeign v)
+          , s.right <#> \v -> Tuple "right" (unsafeToForeign v)
+          , s.bottom <#> \v -> Tuple "bottom" (unsafeToForeign v)
+          , s.left <#> \v -> Tuple "left" (unsafeToForeign v)
+          ]
+    in unsafeToForeign (Object.fromFoldable pairs)
+
+barBorderRadiusToForeign :: BarBorderRadius -> Foreign
+barBorderRadiusToForeign = case _ of
+  BarBorderRadiusUniform n -> unsafeToForeign n
+  BarBorderRadiusPerCorner c -> unsafeToForeign c
+
+borderSkippedToForeign :: BorderSkipped -> Foreign
+borderSkippedToForeign = case _ of
+  BSFalse -> unsafeToForeign false
+  bs -> unsafeToForeign (borderSkippedToString bs)
+
+borderAlignToForeign :: BorderAlign -> Foreign
+borderAlignToForeign = unsafeToForeign <<< borderAlignToString
+
+fillToForeign :: Fill -> Foreign
+fillToForeign = case _ of
+  FillDisabled -> unsafeToForeign false
+  FillOrigin -> unsafeToForeign "origin"
+  FillStart -> unsafeToForeign "start"
+  FillEnd -> unsafeToForeign "end"
+  FillStack -> unsafeToForeign "stack"
+  FillShape -> unsafeToForeign "shape"
+  FillAbsolute n -> unsafeToForeign (toNumber n)
+  FillRelative s -> unsafeToForeign s
+
+numberToForeign :: Number -> Foreign
+numberToForeign = unsafeToForeign
+
+booleanToForeign :: Boolean -> Foreign
+booleanToForeign = unsafeToForeign
+
+-- ============================================================================
+-- Dataset Overlay Extraction (colors, image point styles, scriptable fields)
 -- ============================================================================
 
--- | Check if any color in an Indexable is non-CSS (gradient or pattern).
-hasNonCssColor :: Indexable Color -> Boolean
-hasNonCssColor = case _ of
-  Single (CSSColor _) -> false
-  Single _ -> true
-  PerItem cs -> Array.any (not <<< isCss) cs
+-- | Check if a `ScriptableIndexable Color` needs the overlay path.
+-- | Returns `true` for any non-CSS color (gradient or pattern) OR any
+-- | `SIFn` — both forms contain JS values that can't go through the JSON
+-- | serializer. Pure CSS static / array forms return `false` and flow
+-- | through the plain JSON encoder.
+needsColorOverlay :: ScriptableIndexable Color -> Boolean
+needsColorOverlay = case _ of
+  SIVal (CSSColor _) -> false
+  SIVal _ -> true
+  SIArray cs -> Array.any (not <<< isCss) cs
+  SIFn _ -> true
 
 isCss :: Color -> Boolean
 isCss (CSSColor _) = true
 isCss _ = false
 
--- | Check if any entry in an Indexable PointStyle is `PSImage`.
-hasImagePointStyle :: Indexable PointStyle -> Boolean
-hasImagePointStyle = case _ of
-  Single (PSImage _) -> true
-  Single _ -> false
-  PerItem pss -> Array.any isImage pss
+-- | Check if a `ScriptableIndexable PointStyle` needs the overlay path.
+-- | Triggers on ANY `PSImage` anywhere (the live image reference can't
+-- | JSON-serialize) OR on `SIFn`. Pure enum-only static forms pass
+-- | through the JSON encoder.
+needsPointStyleOverlay :: ScriptableIndexable PointStyle -> Boolean
+needsPointStyleOverlay = case _ of
+  SIVal (PSImage _) -> true
+  SIVal _ -> false
+  SIArray pss -> Array.any isImage pss
+  SIFn _ -> true
   where
   isImage (PSImage _) = true
   isImage _ = false
 
--- | Extract non-JSON fields from a dataset as a Foreign object. Covers
--- | gradient/pattern colors AND image point styles. Returns `Nothing` when
--- | every one of these fields contains only JSON-compatible values.
-extractDatasetOverlay :: Dataset -> Maybe Foreign
+-- | Extract non-JSON fields from a dataset (or dataset-defaults record)
+-- | as a Foreign object. Covers:
+-- |
+-- |   * gradient/pattern colors and scriptable color functions (#21)
+-- |   * image point styles (#17) and scriptable pointStyle functions (#22)
+-- |   * per-segment line styling (#23)
+-- |   * scriptable numeric / boolean / enum / compound fields (#22)
+-- |     — `SIFn` / `SFn` forms of borderWidth, borderRadius, border-
+-- |     Skipped, inflateAmount, base, pointRadius, radius, offset,
+-- |     rotation, borderAlign, circular, fill, etc.
+-- |
+-- | Returns `Nothing` when every one of these fields contains only
+-- | JSON-compatible values.
+-- |
+-- | Row-polymorphic in `r` so the same extractor works on both `Dataset`
+-- | (which adds `label` + `data` on top of `DatasetCommonRow ()`) and
+-- | `DatasetDefaults` (which closes the row with `()`). This is what
+-- | lets `extractDatasetsDefaultsOverlay` reuse the dataset logic without
+-- | duplication.
+extractDatasetOverlay :: forall r. { | DatasetCommonRow r } -> Maybe Foreign
 extractDatasetOverlay ds =
   let
     colorPairs = Array.catMaybes
@@ -139,30 +228,95 @@ extractDatasetOverlay ds =
       , extractColorField "pointHoverBackgroundColor" ds.pointHoverBackgroundColor
       , extractColorField "pointHoverBorderColor" ds.pointHoverBorderColor
       ]
-    psPairs = Array.catMaybes
+    psPair = Array.catMaybes
       [ extractPointStyleField "pointStyle" ds.pointStyle
       ]
-    pairs = colorPairs <> psPairs
+    -- Per-segment line styling (#23) — passes through verbatim.
+    segmentPair = ds.segment <#> \seg -> Tuple "segment" seg
+    -- Scriptable-indexable fields with SIFn-only overlay routing (#22).
+    -- Each is extracted iff the field contains a function form.
+    siPairs = Array.catMaybes
+      [ extractSIField "borderWidth" barBorderWidthToForeign ds.borderWidth
+      , extractSIField "hoverBorderWidth" numberToForeign ds.hoverBorderWidth
+      , extractSIField "borderSkipped" borderSkippedToForeign ds.borderSkipped
+      , extractSIField "borderRadius" barBorderRadiusToForeign ds.borderRadius
+      , extractSIField "hoverBorderRadius" barBorderRadiusToForeign ds.hoverBorderRadius
+      , extractSIField "inflateAmount" numberToForeign ds.inflateAmount
+      , extractSIField "base" numberToForeign ds.base
+      , extractSIField "pointRadius" numberToForeign ds.pointRadius
+      , extractSIField "pointBorderWidth" numberToForeign ds.pointBorderWidth
+      , extractSIField "pointHitRadius" numberToForeign ds.pointHitRadius
+      , extractSIField "pointRotation" numberToForeign ds.pointRotation
+      , extractSIField "pointHoverRadius" numberToForeign ds.pointHoverRadius
+      , extractSIField "pointHoverBorderWidth" numberToForeign ds.pointHoverBorderWidth
+      , extractSIField "radius" numberToForeign ds.radius
+      , extractSIField "hitRadius" numberToForeign ds.hitRadius
+      , extractSIField "hoverRadius" numberToForeign ds.hoverRadius
+      , extractSIField "offset" numberToForeign ds.offset
+      , extractSIField "hoverOffset" numberToForeign ds.hoverOffset
+      , extractSIField "rotation" numberToForeign ds.rotation
+      , extractSIField "borderAlign" borderAlignToForeign ds.borderAlign
+      , extractSIField "circular" booleanToForeign ds.circular
+      , extractSIField "drawActiveElementsOnTop" booleanToForeign ds.drawActiveElementsOnTop
+      ]
+    -- Scriptable (non-indexable) fields — currently only `fill` (#22).
+    scPairs = Array.catMaybes
+      [ extractScField "fill" fillToForeign ds.fill
+      ]
+    pairs = colorPairs <> psPair <> Array.catMaybes [segmentPair] <> siPairs <> scPairs
   in
     if Array.null pairs then Nothing
     else Just (unsafeToForeign (Object.fromFoldable pairs))
   where
-  extractColorField :: String -> Maybe (Indexable Color) -> Maybe (Tuple String Foreign)
+  extractColorField :: String -> Maybe (ScriptableIndexable Color) -> Maybe (Tuple String Foreign)
   extractColorField _ Nothing = Nothing
-  extractColorField key (Just ic)
-    | hasNonCssColor ic = Just (Tuple key (indexableColorToForeign ic))
+  extractColorField key (Just sic)
+    | needsColorOverlay sic = Just (Tuple key (scriptableIndexableColorToForeign sic))
     | otherwise = Nothing
 
-  extractPointStyleField :: String -> Maybe (Indexable PointStyle) -> Maybe (Tuple String Foreign)
+  extractPointStyleField :: String -> Maybe (ScriptableIndexable PointStyle) -> Maybe (Tuple String Foreign)
   extractPointStyleField _ Nothing = Nothing
-  extractPointStyleField key (Just ips)
-    | hasImagePointStyle ips = Just (Tuple key (indexablePointStyleToForeign ips))
+  extractPointStyleField key (Just sips)
+    | needsPointStyleOverlay sips = Just (Tuple key (scriptableIndexablePointStyleToForeign sips))
     | otherwise = Nothing
 
--- | Extract dataset overlays (colors + image point styles) for every
--- | dataset in the config. Returns `Nothing` if no dataset has any non-JSON
--- | values, signalling the overlay merge can be skipped entirely.
-extractDatasetOverlays :: Array Dataset -> Maybe (Array Foreign)
+  -- Generic extractor for `ScriptableIndexable a` fields whose only
+  -- overlay trigger is `SIFn` — i.e. every non-color, non-pointStyle
+  -- scriptable field. Takes an `(a -> Foreign)` inner encoder so the
+  -- PS function's return value reaches Chart.js in the right shape.
+  extractSIField
+    :: forall a
+     . String
+    -> (a -> Foreign)
+    -> Maybe (ScriptableIndexable a)
+    -> Maybe (Tuple String Foreign)
+  extractSIField _ _ Nothing = Nothing
+  extractSIField key enc (Just si)
+    | hasScriptableIndexable si = Just (Tuple key (scriptableIndexableToForeign enc si))
+    | otherwise = Nothing
+
+  -- Generic extractor for `Scriptable a` fields (non-indexable). Only
+  -- `SFn` triggers overlay routing; `SVal` passes through JSON.
+  extractScField
+    :: forall a
+     . String
+    -> (a -> Foreign)
+    -> Maybe (Scriptable a)
+    -> Maybe (Tuple String Foreign)
+  extractScField _ _ Nothing = Nothing
+  extractScField key enc (Just s)
+    | hasScriptable s = Just (Tuple key (scriptableToForeign enc s))
+    | otherwise = Nothing
+
+-- | Extract dataset overlays for every dataset in the config. Covers the
+-- | same categories as `extractDatasetOverlay`: gradient/pattern colors,
+-- | scriptable color functions, image point styles, and segment styling.
+-- | Returns `Nothing` if no dataset has any non-JSON values, signalling
+-- | the overlay merge can be skipped entirely.
+extractDatasetOverlays
+  :: forall r
+   . Array { | DatasetCommonRow r }
+  -> Maybe (Array Foreign)
 extractDatasetOverlays datasets =
   let overlays = map extractDatasetOverlay datasets
   in
@@ -174,3 +328,39 @@ extractDatasetOverlays datasets =
 
   toOverlayOrEmpty Nothing = unsafeToForeign (Object.empty :: Object.Object Foreign)
   toOverlayOrEmpty (Just f) = f
+
+-- | Extract overlays from per-chart-type `DatasetsDefaults` entries
+-- | (`options.datasets.{line,bar,bubble,...}`). Returns `Nothing` when
+-- | every chart-type slot is either `Nothing` or contains only JSON-
+-- | compatible values. Otherwise returns a `Foreign` object keyed by
+-- | chart type string whose values are the per-type dataset overlays
+-- | from `extractDatasetOverlay` — the same shape `mergeOverlays` in
+-- | `FFI.js` already understands for regular dataset overlays, just
+-- | namespaced into a different merge target.
+-- |
+-- | Without this helper, a consumer writing `SIFn`, a gradient, an
+-- | image point style, or a segment object on `DatasetDefaults` would
+-- | silently lose the value: the JSON encoder emits `null` for the
+-- | non-serializable form, and if nothing routes the real value onto
+-- | `config.options.datasets[type]`, Chart.js falls back to its built-
+-- | in palette.
+extractDatasetsDefaultsOverlay :: DatasetsDefaults -> Maybe Foreign
+extractDatasetsDefaultsOverlay dds =
+  let
+    pairs = Array.catMaybes
+      [ extractTyped "line"      dds.line
+      , extractTyped "bar"       dds.bar
+      , extractTyped "bubble"    dds.bubble
+      , extractTyped "doughnut"  dds.doughnut
+      , extractTyped "pie"       dds.pie
+      , extractTyped "polarArea" dds.polarArea
+      , extractTyped "radar"     dds.radar
+      , extractTyped "scatter"   dds.scatter
+      ]
+  in
+    if Array.null pairs then Nothing
+    else Just (unsafeToForeign (Object.fromFoldable pairs))
+  where
+  extractTyped key = case _ of
+    Nothing -> Nothing
+    Just defaults -> Tuple key <$> extractDatasetOverlay defaults

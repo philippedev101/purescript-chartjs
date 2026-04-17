@@ -1,16 +1,18 @@
 module Test.Chartjs where
 
-import Prelude (Unit, bind, discard, map, negate, pure, show, unit, ($), (/=), (==), (>>=))
+import Prelude (Unit, bind, discard, map, negate, pure, show, unit, ($), (+), (/=), (<>), (==), (>>=))
 
 import Chartjs (createChartAuto, updateChartAuto)
-import Chartjs.Callbacks (Callbacks, defaultCallbacks, defaultTooltipCallbacks, defaultScaleLifecycleCallbacks, hasCallbacks, hasOverlays, simpleInput, callbacksToForeign)
-import Chartjs.Colors (extractDatasetOverlays, pointStyleToForeign, indexablePointStyleToForeign)
+import Chartjs.Callbacks (Callbacks, buildOverlays, defaultCallbacks, defaultTooltipCallbacks, defaultScaleLifecycleCallbacks, hasCallbacks, hasOverlays, simpleInput, callbacksToForeign)
+import Chartjs.Colors (extractDatasetOverlays, extractDatasetsDefaultsOverlay, pointStyleToForeign, indexablePointStyleToForeign, scriptableIndexableColorToForeign)
 import Chartjs.Config (toChartJsConfig)
-import Chartjs.FFI (ChartInstance, clearChart, getDatasetMeta, getElementsAtEventForMode, interactionOptionsToForeign, renderChart, resetChart, resizeChart)
-import Chartjs.Types (AnimationPropertySetting(..), AnimationSetting(..), AnimationType(..), AnimationValue(..), ArcBorderRadius(..), Axis(..), BarBorderRadius(..), BarBorderWidth(..), BarThickness(..), BorderSkipped(..), CanvasGradient, ChartConfig, ChartType(..), Clip(..), Color(..), Cutout(..), DataPoint(..), Easing(..), Fill(..), FontWeight(..), Indexable(..), InteractionItem, InteractionMode(..), InteractionOptions, IsoWeekday(..), Label(..), LineHeight(..), PointStyle(..), Position(..), ScaleMinMax(..), ScaleType(..), SpanGaps(..), Stacked(..), Stepped(..), TitleText(..), chartTypeToString, css, defaultAnimationConfig, defaultAnimationPropertyConfig, defaultArcElementConfig, defaultBarElementConfig, defaultColorsPluginOptions, defaultConfig, defaultDataset, defaultDatasetDefaults, defaultDatasetsDefaults, defaultElementsConfig, defaultFont, defaultGridConfig, defaultInteractionConfig, defaultInteractionOptions, defaultLegendConfig, defaultLegendLabelsConfig, defaultOptions, defaultParsingConfig, defaultPluginsConfig, defaultPointElementConfig, defaultPointLabelsConfig, defaultScaleConfig, defaultScaleTitleConfig, defaultTicksConfig, defaultTimeConfig, defaultTitleConfig, defaultTransitionConfig, fromBubble, fromFloatingBar, fromNumbers, fromXY, fromXYString, perItem, pointStyleToString, psImage, single)
+import Chartjs.FFI (ChartInstance, chartRegister, chartRegistry, chartUnregister, clearChart, getActiveElements, getChartByCanvasId, getChartByElement, getDataVisibility, getDatasetMeta, getElementsAtEventForMode, getSortedVisibleDatasetMetas, interactionOptionsToForeign, isPluginEnabled, renderChart, resetChart, resizeChart, setActiveElements, toggleDataVisibility)
+import Chartjs.Scriptable (hasScriptable, hasScriptableIndexable, scriptableIndexableToForeign, scriptableToForeign)
+import Chartjs.Types (AnimationPropertySetting(..), AnimationSetting(..), AnimationType(..), AnimationValue(..), ArcBorderRadius(..), Axis(..), BarBorderRadius(..), BarBorderWidth(..), BarThickness(..), BorderAlign(..), BorderSkipped(..), CanvasGradient, ChartConfig, ChartType(..), Clip(..), Color(..), Cutout(..), DataPoint(..), Easing(..), Fill(..), FontWeight(..), Indexable(..), InteractionItem, InteractionMode(..), InteractionOptions, IsoWeekday(..), Label(..), LineHeight(..), PointStyle(..), Position(..), ScaleMinMax(..), ScaleType(..), Scriptable(..), ScriptableContext, ScriptableIndexable(..), SpanGaps(..), Stacked(..), Stepped(..), TitleText(..), chartTypeToString, css, defaultAnimationConfig, defaultAnimationPropertyConfig, defaultArcElementConfig, defaultBarElementConfig, defaultColorsPluginOptions, defaultConfig, defaultDataset, defaultDatasetDefaults, defaultDatasetsDefaults, defaultElementsConfig, defaultFont, defaultGridConfig, defaultInteractionConfig, defaultInteractionOptions, defaultLegendConfig, defaultLegendLabelsConfig, defaultOptions, defaultParsingConfig, defaultPluginsConfig, defaultPointElementConfig, defaultPointLabelsConfig, defaultScaleConfig, defaultScaleTitleConfig, defaultTicksConfig, defaultTimeConfig, defaultTitleConfig, defaultTransitionConfig, fromBubble, fromFloatingBar, fromNumbers, fromXY, fromXYString, perItem, pointStyleToString, psImage, scriptableFn, scriptableValue, siArray, siFn, siValue, single)
 import Data.Argonaut.Core (Json)
 import Data.Argonaut.Core as Json
 import Data.Array as Array
+import Data.Int (toNumber)
 import Data.Maybe (Maybe(..), isJust, isNothing)
 import Partial.Unsafe (unsafePartial)
 import Data.Tuple (Tuple(..))
@@ -72,6 +74,11 @@ runTests = do
   testDatasetAnimationOverrides
   testScaleMinMax
   testAutoChartHelpers
+  testScriptableInfrastructure
+  testScriptableDatasetColors
+  testDatasetsDefaultsOverlays
+  testScriptableRemainingProperties
+  testDatalabelsPlugin
 
 testChartTypeToString :: Effect Unit
 testChartTypeToString = do
@@ -83,6 +90,19 @@ testChartTypeToString = do
   assertEqual { actual: chartTypeToString Scatter, expected: "scatter" }
   assertEqual { actual: chartTypeToString Bubble, expected: "bubble" }
   assertEqual { actual: chartTypeToString PolarArea, expected: "polarArea" }
+  -- (#27) CustomType passthrough — wrapped string serializes verbatim
+  assertEqual { actual: chartTypeToString (CustomType "candlestick"), expected: "candlestick" }
+  assertEqual { actual: chartTypeToString (CustomType "financial"), expected: "financial" }
+  -- Eq behavior across CustomType
+  assertTrue' "CustomType eq same" (CustomType "x" == CustomType "x")
+  assertFalse (CustomType "x" == CustomType "y")
+  assertFalse (CustomType "line" == Line)  -- cross-constructor
+  -- End-to-end through toChartJsConfig: a CustomType chartType should
+  -- produce the exact string at "type" in the JSON config.
+  let cfgCustom = defaultConfig { chartType = CustomType "my-derived-doughnut" }
+  case Json.toObject (toChartJsConfig cfgCustom) >>= Object.lookup "type" >>= Json.toString of
+    Nothing -> assertTrue' "type field present and string" false
+    Just t -> assertEqual { actual: t, expected: "my-derived-doughnut" }
 
 testDefaultConfig :: Effect Unit
 testDefaultConfig = do
@@ -116,7 +136,7 @@ testDefaultOptions :: Effect Unit
 testDefaultOptions = do
   assertEqual { actual: defaultOptions.responsive, expected: Nothing }
   assertEqual { actual: defaultOptions.maintainAspectRatio, expected: Nothing }
-  assertEqual { actual: defaultOptions.plugins, expected: Nothing }
+  assertTrue' "defaultOptions.plugins is Nothing" (isNothing defaultOptions.plugins)
   assertTrue' "defaultOptions.scales is Nothing" (isNothing defaultOptions.scales)
   assertEqual { actual: defaultOptions.animation, expected: Nothing }
   -- New fields default to Nothing
@@ -209,7 +229,7 @@ testDatasetOptionalFields = do
   let ds2 = defaultDataset
         { label = "Test"
         , "data" = fromNumbers [1.0, 2.0]
-        , backgroundColor = single (css "#ff0000")
+        , backgroundColor = siValue (css "#ff0000")
         , tension = Just 0.4
         }
   let json2 = toChartJsConfig (defaultConfig { datasets = [ds2] })
@@ -320,14 +340,14 @@ testDataPoints = do
 testIndexable :: Effect Unit
 testIndexable = do
   -- Single color → JSON string
-  let ds1 = defaultDataset { backgroundColor = single (css "#ff0000") }
+  let ds1 = defaultDataset { backgroundColor = siValue (css "#ff0000") }
   let json1 = toChartJsConfig (defaultConfig { datasets = [ds1] })
   case getFirstDatasetField "backgroundColor" json1 of
     Nothing -> assertTrue' "should have backgroundColor" false
     Just bg -> assertTrue' "single color should be string" (isJust (Json.toString bg))
 
   -- PerItem colors → JSON array
-  let ds2 = defaultDataset { backgroundColor = perItem [css "#ff0000", css "#00ff00"] }
+  let ds2 = defaultDataset { backgroundColor = siArray [css "#ff0000", css "#00ff00"] }
   let json2 = toChartJsConfig (defaultConfig { datasets = [ds2] })
   case getFirstDatasetField "backgroundColor" json2 of
     Nothing -> assertTrue' "should have backgroundColor" false
@@ -336,13 +356,13 @@ testIndexable = do
 testFillStepped :: Effect Unit
 testFillStepped = do
   -- Fill disabled → false
-  let ds1 = defaultDataset { fill = Just FillDisabled }
+  let ds1 = defaultDataset { fill = Just (SVal FillDisabled) }
   case getFirstDatasetField "fill" (toChartJsConfig (defaultConfig { datasets = [ds1] })) of
     Nothing -> assertTrue' "should have fill" false
     Just f -> assertTrue' "FillDisabled should be false" (Json.toBoolean f == Just false)
 
   -- Fill origin → "origin"
-  let ds2 = defaultDataset { fill = Just FillOrigin }
+  let ds2 = defaultDataset { fill = Just (SVal FillOrigin) }
   case getFirstDatasetField "fill" (toChartJsConfig (defaultConfig { datasets = [ds2] })) of
     Nothing -> assertTrue' "should have fill" false
     Just f -> assertEqual { actual: Json.toString f, expected: Just "origin" }
@@ -385,11 +405,11 @@ testComprehensiveDataset = do
   let ds = defaultDataset
         { label = "Revenue"
         , "data" = fromNumbers [100.0, 200.0, 150.0]
-        , backgroundColor = perItem [css "#4CAF50", css "#2196F3", css "#FF9800"]
-        , borderWidth = single (BarBorderWidthUniform 2.0)
+        , backgroundColor = siArray [css "#4CAF50", css "#2196F3", css "#FF9800"]
+        , borderWidth = siValue (BarBorderWidthUniform 2.0)
         , barPercentage = Just 0.9
-        , borderRadius = single (BarBorderRadiusUniform 4.0)
-        , borderSkipped = single BSBottom
+        , borderRadius = siValue (BarBorderRadiusUniform 4.0)
+        , borderSkipped = siValue BSBottom
         }
   let json = toChartJsConfig (defaultConfig { datasets = [ds] })
   case getFirstDataset json of
@@ -446,13 +466,13 @@ testParsingConfig = do
 testColorToJson :: Effect Unit
 testColorToJson = do
   -- CSSColor → JSON string with correct value
-  let ds1 = defaultDataset { backgroundColor = single (css "#ff0000") }
+  let ds1 = defaultDataset { backgroundColor = siValue (css "#ff0000") }
   case getFirstDatasetField "backgroundColor" (toChartJsConfig (defaultConfig { datasets = [ds1] })) of
     Nothing -> assertTrue' "should have backgroundColor" false
     Just bg -> assertEqual { actual: Json.toString bg, expected: Just "#ff0000" }
 
   -- CSSColor via borderColor
-  let ds2 = defaultDataset { borderColor = single (css "rgba(0,0,0,0.5)") }
+  let ds2 = defaultDataset { borderColor = siValue (css "rgba(0,0,0,0.5)") }
   case getFirstDatasetField "borderColor" (toChartJsConfig (defaultConfig { datasets = [ds2] })) of
     Nothing -> assertTrue' "should have borderColor" false
     Just bc -> assertEqual { actual: Json.toString bc, expected: Just "rgba(0,0,0,0.5)" }
@@ -460,7 +480,7 @@ testColorToJson = do
 testColorIndexable :: Effect Unit
 testColorIndexable = do
   -- Single CSS color → scalar JSON string
-  let ds1 = defaultDataset { backgroundColor = single (css "#abc") }
+  let ds1 = defaultDataset { backgroundColor = siValue (css "#abc") }
   case getFirstDatasetField "backgroundColor" (toChartJsConfig (defaultConfig { datasets = [ds1] })) of
     Nothing -> assertTrue' "should have backgroundColor" false
     Just bg -> do
@@ -468,7 +488,7 @@ testColorIndexable = do
       assertEqual { actual: Json.toString bg, expected: Just "#abc" }
 
   -- PerItem CSS colors → JSON array of strings
-  let ds2 = defaultDataset { backgroundColor = perItem [css "red", css "green", css "blue"] }
+  let ds2 = defaultDataset { backgroundColor = siArray [css "red", css "green", css "blue"] }
   case getFirstDatasetField "backgroundColor" (toChartJsConfig (defaultConfig { datasets = [ds2] })) of
     Nothing -> assertTrue' "should have backgroundColor" false
     Just bg -> case Json.toArray bg of
@@ -483,10 +503,10 @@ testColorMultipleFields :: Effect Unit
 testColorMultipleFields = do
   -- Multiple color fields on the same dataset
   let ds = defaultDataset
-        { backgroundColor = single (css "#bg")
-        , borderColor = single (css "#border")
-        , hoverBackgroundColor = single (css "#hoverBg")
-        , pointBackgroundColor = perItem [css "#p1", css "#p2"]
+        { backgroundColor = siValue (css "#bg")
+        , borderColor = siValue (css "#border")
+        , hoverBackgroundColor = siValue (css "#hoverBg")
+        , pointBackgroundColor = siArray [css "#p1", css "#p2"]
         }
   let json = toChartJsConfig (defaultConfig { datasets = [ds] })
   case getFirstDataset json of
@@ -504,7 +524,7 @@ testColorEqShow = do
   -- Eq: different CSS colors are not equal
   assertFalse (css "red" == css "blue")
   -- Eq: CSSColor Nothing wrapping
-  assertEqual { actual: single (css "red"), expected: single (css "red") }
+  assertEqual { actual: siValue (css "red"), expected: siValue (css "red") }
   -- Show
   assertTrue' "CSSColor show" (show (css "red") == "(CSSColor \"red\")")
 
@@ -552,7 +572,7 @@ testHasOverlays = do
 
   -- No callbacks, CSS color dataset → no overlays
   let cfgCss = defaultConfig
-        { datasets = [ defaultDataset { backgroundColor = single (css "#fff") } ] }
+        { datasets = [ defaultDataset { backgroundColor = siValue (css "#fff") } ] }
   assertFalse (hasOverlays defaultCallbacks cfgCss)
 
   -- Has callbacks → has overlays
@@ -564,8 +584,8 @@ testColorOverlayExtraction :: Effect Unit
 testColorOverlayExtraction = do
   -- All CSS colors → Nothing (no overlay needed)
   let ds1 = defaultDataset
-        { backgroundColor = single (css "#fff")
-        , borderColor = perItem [css "red", css "blue"]
+        { backgroundColor = siValue (css "#fff")
+        , borderColor = siArray [css "red", css "blue"]
         }
   assertTrue' "all CSS should yield no overlay" (isNothing (extractDatasetOverlays [ds1]))
 
@@ -576,8 +596,8 @@ testColorOverlayExtraction = do
   assertTrue' "no color fields should yield no overlay" (isNothing (extractDatasetOverlays [defaultDataset]))
 
   -- Multiple all-CSS datasets → Nothing
-  let ds2 = defaultDataset { backgroundColor = single (css "green") }
-  let ds3 = defaultDataset { borderColor = perItem [css "a", css "b"] }
+  let ds2 = defaultDataset { backgroundColor = siValue (css "green") }
+  let ds3 = defaultDataset { borderColor = siArray [css "a", css "b"] }
   assertTrue' "multiple all-CSS datasets should yield no overlay" (isNothing (extractDatasetOverlays [ds2, ds3]))
 
 testUpdateMode :: Effect Unit
@@ -1150,12 +1170,12 @@ testTypeCorrections = do
     Just v -> assertEqual { actual: Json.toBoolean v, expected: Just false }
 
   -- BarBorderWidth: uniform and per-side
-  let ds6a = defaultDataset { borderWidth = single (BarBorderWidthUniform 3.0) }
+  let ds6a = defaultDataset { borderWidth = siValue (BarBorderWidthUniform 3.0) }
   case getFirstDatasetField "borderWidth" (toChartJsConfig (defaultConfig { datasets = [ds6a] })) of
     Nothing -> assertTrue' "should have borderWidth uniform" false
     Just v -> assertEqual { actual: Json.toNumber v, expected: Just 3.0 }
 
-  let ds6b = defaultDataset { borderWidth = single (BarBorderWidthPerSide { top: Just 1.0, right: Nothing, bottom: Just 2.0, left: Nothing }) }
+  let ds6b = defaultDataset { borderWidth = siValue (BarBorderWidthPerSide { top: Just 1.0, right: Nothing, bottom: Just 2.0, left: Nothing }) }
   case getFirstDatasetField "borderWidth" (toChartJsConfig (defaultConfig { datasets = [ds6b] })) >>= Json.toObject of
     Nothing -> assertTrue' "should have borderWidth per-side" false
     Just obj -> do
@@ -1164,12 +1184,12 @@ testTypeCorrections = do
       assertTrue' "right omitted" (isNothing (Object.lookup "right" obj))
 
   -- BarBorderRadius: uniform and per-corner
-  let ds7a = defaultDataset { borderRadius = single (BarBorderRadiusUniform 8.0) }
+  let ds7a = defaultDataset { borderRadius = siValue (BarBorderRadiusUniform 8.0) }
   case getFirstDatasetField "borderRadius" (toChartJsConfig (defaultConfig { datasets = [ds7a] })) of
     Nothing -> assertTrue' "should have borderRadius uniform" false
     Just v -> assertEqual { actual: Json.toNumber v, expected: Just 8.0 }
 
-  let ds7b = defaultDataset { borderRadius = single (BarBorderRadiusPerCorner { topLeft: 4.0, topRight: 4.0, bottomLeft: 0.0, bottomRight: 0.0 }) }
+  let ds7b = defaultDataset { borderRadius = siValue (BarBorderRadiusPerCorner { topLeft: 4.0, topRight: 4.0, bottomLeft: 0.0, bottomRight: 0.0 }) }
   case getFirstDatasetField "borderRadius" (toChartJsConfig (defaultConfig { datasets = [ds7b] })) >>= Json.toObject of
     Nothing -> assertTrue' "should have borderRadius per-corner" false
     Just obj -> do
@@ -1341,10 +1361,22 @@ testScaleLifecycleCallbacks :: Effect Unit
 testScaleLifecycleCallbacks = do
   -- defaultScaleLifecycleCallbacks has all fields as Nothing
   let slc = defaultScaleLifecycleCallbacks
+  -- The high-value four (#13)
   assertTrue' "afterBuildTicks" (isNothing slc.afterBuildTicks)
   assertTrue' "beforeFit" (isNothing slc.beforeFit)
   assertTrue' "afterFit" (isNothing slc.afterFit)
   assertTrue' "afterDataLimits" (isNothing slc.afterDataLimits)
+  -- The remaining 10 (#26)
+  assertTrue' "beforeUpdate" (isNothing slc.beforeUpdate)
+  assertTrue' "afterUpdate" (isNothing slc.afterUpdate)
+  assertTrue' "beforeSetDimensions" (isNothing slc.beforeSetDimensions)
+  assertTrue' "afterSetDimensions" (isNothing slc.afterSetDimensions)
+  assertTrue' "beforeDataLimits" (isNothing slc.beforeDataLimits)
+  assertTrue' "beforeBuildTicks" (isNothing slc.beforeBuildTicks)
+  assertTrue' "beforeTickToLabelConversion" (isNothing slc.beforeTickToLabelConversion)
+  assertTrue' "afterTickToLabelConversion" (isNothing slc.afterTickToLabelConversion)
+  assertTrue' "beforeCalculateLabelRotation" (isNothing slc.beforeCalculateLabelRotation)
+  assertTrue' "afterCalculateLabelRotation" (isNothing slc.afterCalculateLabelRotation)
 
   -- hasCallbacks detects scaleCallbacks
   let fakeScaleCb = unsafeCoerce (\_ -> pure unit :: Effect Unit)
@@ -1400,6 +1432,77 @@ testScaleLifecycleCallbacks = do
   let obj3 = unsafeCoerce (callbacksToForeign cb3) :: Object.Object Foreign
   assertTrue' "coexist: tickCallbacks" (isJust (Object.lookup "tickCallbacks" obj3))
   assertTrue' "coexist: scaleCallbacks" (isJust (Object.lookup "scaleCallbacks" obj3))
+
+  -- (#26) All 10 remaining lifecycle callbacks. Build a single scale
+  -- with every field set (using the same fake function reference for
+  -- all of them since the test only verifies key presence + plumbing,
+  -- not callback invocation). Pin every key in the serialized overlay.
+  let slcAll = defaultScaleLifecycleCallbacks
+        { afterBuildTicks = Just fakeScaleCb
+        , beforeFit = Just fakeScaleCb
+        , afterFit = Just fakeScaleCb
+        , afterDataLimits = Just fakeScaleCb
+        , beforeUpdate = Just fakeScaleCb
+        , afterUpdate = Just fakeScaleCb
+        , beforeSetDimensions = Just fakeScaleCb
+        , afterSetDimensions = Just fakeScaleCb
+        , beforeDataLimits = Just fakeScaleCb
+        , beforeBuildTicks = Just fakeScaleCb
+        , beforeTickToLabelConversion = Just fakeScaleCb
+        , afterTickToLabelConversion = Just fakeScaleCb
+        , beforeCalculateLabelRotation = Just fakeScaleCb
+        , afterCalculateLabelRotation = Just fakeScaleCb
+        }
+  let cbAll = defaultCallbacks
+        { scaleCallbacks = Just (Object.fromFoldable [Tuple "x" slcAll]) }
+  let scAllForeign = unsafeCoerce (callbacksToForeign cbAll) :: Object.Object Foreign
+  case Object.lookup "scaleCallbacks" scAllForeign of
+    Nothing -> assertTrue' "all-14: scaleCallbacks present" false
+    Just sc -> case Object.lookup "x" (unsafeCoerce sc :: Object.Object Foreign) of
+      Nothing -> assertTrue' "all-14: x scale present" false
+      Just xForeign -> do
+        let xObj = unsafeCoerce xForeign :: Object.Object Foreign
+        -- Pin all 14 keys present (4 from #13 + 10 from #26)
+        assertEqual { actual: Object.size xObj, expected: 14 }
+        let expectedKeys =
+              [ "afterBuildTicks", "beforeFit", "afterFit", "afterDataLimits"
+              , "beforeUpdate", "afterUpdate"
+              , "beforeSetDimensions", "afterSetDimensions"
+              , "beforeDataLimits", "beforeBuildTicks"
+              , "beforeTickToLabelConversion", "afterTickToLabelConversion"
+              , "beforeCalculateLabelRotation", "afterCalculateLabelRotation"
+              ]
+        assertEqual
+          { actual: Array.sort (Object.keys xObj)
+          , expected: Array.sort expectedKeys
+          }
+
+  -- (#26) Partial: only the 10 new fields set, none of the high-value
+  -- four. Verifies the encoder doesn't conflate the two groups.
+  let slcOnlyNew = defaultScaleLifecycleCallbacks
+        { beforeUpdate = Just fakeScaleCb
+        , afterUpdate = Just fakeScaleCb
+        , beforeBuildTicks = Just fakeScaleCb
+        , beforeTickToLabelConversion = Just fakeScaleCb
+        }
+  let cbOnlyNew = defaultCallbacks
+        { scaleCallbacks = Just (Object.fromFoldable [Tuple "x" slcOnlyNew]) }
+  case Object.lookup "scaleCallbacks" (unsafeCoerce (callbacksToForeign cbOnlyNew) :: Object.Object Foreign) of
+    Nothing -> assertTrue' "only-new: scaleCallbacks present" false
+    Just sc -> case Object.lookup "x" (unsafeCoerce sc :: Object.Object Foreign) of
+      Nothing -> assertTrue' "only-new: x scale present" false
+      Just xForeign -> do
+        let xObj = unsafeCoerce xForeign :: Object.Object Foreign
+        assertEqual { actual: Object.size xObj, expected: 4 }
+        assertTrue' "only-new: beforeUpdate" (isJust (Object.lookup "beforeUpdate" xObj))
+        assertTrue' "only-new: afterUpdate" (isJust (Object.lookup "afterUpdate" xObj))
+        assertTrue' "only-new: beforeBuildTicks" (isJust (Object.lookup "beforeBuildTicks" xObj))
+        assertTrue' "only-new: beforeTickToLabelConversion" (isJust (Object.lookup "beforeTickToLabelConversion" xObj))
+        -- High-value four are absent
+        assertTrue' "only-new: no afterBuildTicks" (isNothing (Object.lookup "afterBuildTicks" xObj))
+        assertTrue' "only-new: no beforeFit" (isNothing (Object.lookup "beforeFit" xObj))
+        assertTrue' "only-new: no afterFit" (isNothing (Object.lookup "afterFit" xObj))
+        assertTrue' "only-new: no afterDataLimits" (isNothing (Object.lookup "afterDataLimits" xObj))
 
 testNewDataPoints :: Effect Unit
 testNewDataPoints = do
@@ -1584,12 +1687,12 @@ testChartOptionsStructural = do
 
   -- DatasetsDefaults: per-chart-type defaults under options.datasets
   let lineDefaults = defaultDatasetDefaults
-        { borderWidth = single (BarBorderWidthUniform 2.0)
+        { borderWidth = siValue (BarBorderWidthUniform 2.0)
         , tension = Just 0.4
         , showLine = Just true
         }
   let barDefaults = defaultDatasetDefaults
-        { backgroundColor = single (css "#ff0000")
+        { backgroundColor = siValue (css "#ff0000")
         , barPercentage = Just 0.8
         }
   let cfg2 = defaultConfig
@@ -1705,12 +1808,12 @@ testChartOptionsStructuralDatasetsDefaults = do
   -- We give each a distinct field so we can verify the wiring didn't cross-contaminate.
   let ddLine      = defaultDatasetDefaults { tension = Just 0.1 }
   let ddBar       = defaultDatasetDefaults { barPercentage = Just 0.2 }
-  let ddBubble    = defaultDatasetDefaults { radius = single 3.0 }
+  let ddBubble    = defaultDatasetDefaults { radius = siValue 3.0 }
   let ddDoughnut  = defaultDatasetDefaults { circumference = Just 180.0 }
-  let ddPie       = defaultDatasetDefaults { rotation = single 90.0 }
-  let ddPolarArea = defaultDatasetDefaults { circular = single true }
+  let ddPie       = defaultDatasetDefaults { rotation = siValue 90.0 }
+  let ddPolarArea = defaultDatasetDefaults { circular = siValue true }
   let ddRadar     = defaultDatasetDefaults { spanGaps = Just SpanGapsEnabled }
-  let ddScatter   = defaultDatasetDefaults { pointRadius = single 4.0 }
+  let ddScatter   = defaultDatasetDefaults { pointRadius = siValue 4.0 }
 
   let cfg = defaultConfig
         { options = defaultOptions
@@ -1798,36 +1901,36 @@ testChartOptionsStructuralSharedEncoder = do
   -- field lands with the correct encoder output.
   let richDefaults = defaultDatasetDefaults
         { parsing = Just (defaultParsingConfig { xAxisKey = Just "x", yAxisKey = Just "y" })
-        , backgroundColor = single (css "#112233")
-        , borderColor = single (css "#445566")
-        , borderWidth = single (BarBorderWidthUniform 1.5)
+        , backgroundColor = siValue (css "#112233")
+        , borderColor = siValue (css "#445566")
+        , borderWidth = siValue (BarBorderWidthUniform 1.5)
         , hidden = Just false
         , order = Just 3
         , stack = Just "stack-a"
         , clip = Just ClipDisabled
         , indexAxis = Just YAxis
-        , fill = Just FillOrigin
+        , fill = Just (SVal FillOrigin)
         , tension = Just 0.25
         , stepped = Just SteppedMiddle
         , spanGaps = Just (SpanGapsMax 7.5)
         , showLine = Just true
         , borderDash = Just [2.0, 4.0]
         , borderDashOffset = Just 0.5
-        , pointRadius = single 6.0
-        , pointBackgroundColor = single (css "#778899")
+        , pointRadius = siValue 6.0
+        , pointBackgroundColor = siValue (css "#778899")
         , barPercentage = Just 0.7
         , categoryPercentage = Just 0.9
         , barThickness = Just BarThicknessFlex
         , maxBarThickness = Just 40.0
         , grouped = Just true
         , circumference = Just 270.0
-        , rotation = single 45.0
-        , offset = single 12.0
+        , rotation = siValue 45.0
+        , offset = siValue 12.0
         , spacing = Just 8.0
         , weight = Just 2.0
         , angle = Just 36.0
-        , radius = single 5.0
-        , hitRadius = single 10.0
+        , radius = siValue 5.0
+        , hitRadius = siValue 10.0
         , animation = Just (AnimationEnabled (defaultAnimationConfig { duration = Just 333.0 }))
         , xAxisID = Just "xAxis0"
         , yAxisID = Just "yAxis0"
@@ -1898,7 +2001,7 @@ testChartOptionsStructuralCoexistence = do
   let ds = defaultDataset
         { label = "Series A"
         , "data" = fromNumbers [1.0, 2.0, 3.0]
-        , backgroundColor = single (css "#ff0000")
+        , backgroundColor = siValue (css "#ff0000")
         }
   let cfg = defaultConfig
         { chartType = Line
@@ -1908,7 +2011,7 @@ testChartOptionsStructuralCoexistence = do
             { datasets = Just (defaultDatasetsDefaults
                 { line = Just (defaultDatasetDefaults
                     { tension = Just 0.5
-                    , borderColor = single (css "#0000ff")
+                    , borderColor = siValue (css "#0000ff")
                     })
                 })
             }
@@ -1980,7 +2083,7 @@ testPointStyleImage = do
   -- (a) JSON path: single PSImage → pointStyle: null
   let ds1 = defaultDataset
         { "data" = fromNumbers [1.0, 2.0]
-        , pointStyle = single (PSImage fakeImg)
+        , pointStyle = siValue (PSImage fakeImg)
         }
   case getFirstDatasetField "pointStyle" (toChartJsConfig (defaultConfig { datasets = [ds1] })) of
     Nothing -> assertTrue' "pointStyle key present" false
@@ -1989,7 +2092,7 @@ testPointStyleImage = do
   -- (a) JSON path: per-item mixed array → ["circle", null, "star"]
   let ds2 = defaultDataset
         { "data" = fromNumbers [1.0, 2.0, 3.0]
-        , pointStyle = perItem [PSCircle, PSImage fakeImg, PSStar]
+        , pointStyle = siArray [PSCircle, PSImage fakeImg, PSStar]
         }
   case getFirstDatasetField "pointStyle" (toChartJsConfig (defaultConfig { datasets = [ds2] })) >>= Json.toArray of
     Nothing -> assertTrue' "pointStyle mixed array" false
@@ -2002,7 +2105,7 @@ testPointStyleImage = do
   -- (a) JSON path: unchanged behavior for string/false variants
   let ds3 = defaultDataset
         { "data" = fromNumbers [1.0]
-        , pointStyle = single PSCircle
+        , pointStyle = siValue PSCircle
         }
   case getFirstDatasetField "pointStyle" (toChartJsConfig (defaultConfig { datasets = [ds3] })) of
     Nothing -> assertTrue' "string pointStyle present" false
@@ -2010,7 +2113,7 @@ testPointStyleImage = do
 
   let ds4 = defaultDataset
         { "data" = fromNumbers [1.0]
-        , pointStyle = single PSFalse
+        , pointStyle = siValue PSFalse
         }
   case getFirstDatasetField "pointStyle" (toChartJsConfig (defaultConfig { datasets = [ds4] })) of
     Nothing -> assertTrue' "false pointStyle present" false
@@ -2058,8 +2161,8 @@ testPointStyleImage = do
   let fakeGradient = unsafeCoerce { fake: "gradient" } :: CanvasGradient
   let ds5 = defaultDataset
         { "data" = fromNumbers [1.0]
-        , backgroundColor = single (GradientColor fakeGradient)
-        , pointStyle = single (PSImage fakeImg)
+        , backgroundColor = siValue (GradientColor fakeGradient)
+        , pointStyle = siValue (PSImage fakeImg)
         }
   case extractDatasetOverlays [ds5] of
     Nothing -> assertTrue' "combined overlay" false
@@ -2093,6 +2196,37 @@ testPointStyleImage = do
   -- signature. No runtime call since we have no real HTMLImageElement.
   let _psImageSig = psImage :: HTMLImageElement -> PointStyle
 
+  -- (#23) Per-segment line styling. Adds a `segment :: Maybe Foreign`
+  -- to DatasetCommonRow that routes through the dataset overlay path.
+  -- This test pins the overlay extraction (does the encoder actually
+  -- pick up ds.segment when set?). The integration suite exercises the
+  -- end-to-end overlay merge against a live Chart.js instance.
+  let fakeSegment = unsafeToForeign { borderColor: "#ff0000", borderDash: [4, 4] }
+  let dsSegment = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0, 3.0]
+        , segment = Just fakeSegment
+        }
+  case extractDatasetOverlays [dsSegment] of
+    Nothing -> assertTrue' "segment dataset yields overlay" false
+    Just overlays -> do
+      assertEqual { actual: Array.length overlays, expected: 1 }
+      let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      assertTrue' "overlay has segment key" (isJust (Object.lookup "segment" o))
+      -- segment is the only key (no colors, no pointStyle)
+      assertEqual { actual: Object.size o, expected: 1 }
+
+  -- All-CSS dataset with no segment yields no overlay (regression-pin
+  -- against accidental segment-key emission for unset fields).
+  let dsNoSegment = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , backgroundColor = siValue (css "#abc")
+        }
+  assertTrue' "no segment yields no overlay" (isNothing (extractDatasetOverlays [dsNoSegment]))
+
+  -- defaultDataset.segment is Nothing
+  assertTrue' "defaultDataset.segment is Nothing" (isNothing defaultDataset.segment)
+  assertTrue' "defaultDatasetDefaults.segment is Nothing" (isNothing defaultDatasetDefaults.segment)
+
   -- (f) Multi-dataset alignment: `extractDatasetOverlays` walks an
   -- `Array Dataset` and must return per-index overlays with the same
   -- cardinality as the input, using empty objects for datasets that
@@ -2101,18 +2235,18 @@ testPointStyleImage = do
   let dsA = defaultDataset
         { label = "has-image"
         , "data" = fromNumbers [1.0]
-        , pointStyle = single (PSImage fakeImg)
+        , pointStyle = siValue (PSImage fakeImg)
         }
   let dsB = defaultDataset
         { label = "all-css"
         , "data" = fromNumbers [2.0]
-        , backgroundColor = single (css "#abcdef")
-        , pointStyle = single PSCircle
+        , backgroundColor = siValue (css "#abcdef")
+        , pointStyle = siValue PSCircle
         }
   let dsC = defaultDataset
         { label = "also-image"
         , "data" = fromNumbers [3.0]
-        , pointStyle = perItem [PSCircle, PSImage fakeImg]
+        , pointStyle = siArray [PSCircle, PSImage fakeImg]
         }
   case extractDatasetOverlays [dsA, dsB, dsC] of
     Nothing -> assertTrue' "multi-dataset overlay" false
@@ -2544,7 +2678,7 @@ testAutoChartHelpers = do
             [ defaultDataset
                 { label = "A"
                 , "data" = fromNumbers [1.0, 2.0, 3.0]
-                , backgroundColor = single (css "#4CAF50")
+                , backgroundColor = siValue (css "#4CAF50")
                 }
             ]
         }
@@ -2558,7 +2692,7 @@ testAutoChartHelpers = do
             [ defaultDataset
                 { label = "B"
                 , "data" = fromNumbers [1.0, 2.0]
-                , pointStyle = single (PSImage fakeImg)
+                , pointStyle = siValue (PSImage fakeImg)
                 }
             ]
         }
@@ -2573,7 +2707,7 @@ testAutoChartHelpers = do
             [ defaultDataset
                 { label = "C"
                 , "data" = fromNumbers [1.0, 2.0]
-                , backgroundColor = single (GradientColor fakeGradient)
+                , backgroundColor = siValue (GradientColor fakeGradient)
                 }
             ]
         }
@@ -2587,6 +2721,15 @@ testAutoChartHelpers = do
   let cbWithClick = defaultCallbacks { onClick = Just fakeOnClick }
   assertTrue' "hasOverlays with onClick returns true"
     (hasOverlays cbWithClick plainCfg)
+
+  -- (4b) Plain config + inline plugins (#24) → hasOverlays true via
+  -- the new cfg.plugins branch. Auto dispatch picks
+  -- createChartWithCallbacks so the plugin objects survive the
+  -- overlay merge into config.plugins at the top level.
+  let fakePlugin = unsafeToForeign { id: "fake-test-plugin" }
+  let pluginCfg = plainCfg { plugins = Just [fakePlugin] }
+  assertTrue' "hasOverlays with inline plugins returns true"
+    (hasOverlays defaultCallbacks pluginCfg)
 
   -- (5) Type annotations pin the helper signatures. Any rename / retype
   -- breaks compilation of this test file — same pattern as the FFI
@@ -2616,6 +2759,21 @@ testFFISecondaryMethods = do
         -> InteractionOptions
         -> Boolean
         -> Effect (Array InteractionItem)
+  -- Roadmap #29: secondary FFI methods (compile-time signatures only)
+  let _toggle = toggleDataVisibility :: ChartInstance -> Int -> Effect Unit
+  let _getVis = getDataVisibility :: ChartInstance -> Int -> Effect Boolean
+  let _getActive = getActiveElements :: ChartInstance -> Effect (Array Foreign)
+  let _setActive = setActiveElements
+        :: ChartInstance -> Array { datasetIndex :: Int, index :: Int } -> Effect Unit
+  let _isPlugin = isPluginEnabled :: ChartInstance -> String -> Effect Boolean
+  let _sortedMetas = getSortedVisibleDatasetMetas
+        :: ChartInstance -> Effect (Array Foreign)
+  -- Roadmap #25: registration / lookup statics
+  let _register = chartRegister :: Array Foreign -> Effect Unit
+  let _unregister = chartUnregister :: Array Foreign -> Effect Unit
+  let _byElement = getChartByElement :: HTMLElement -> Effect (Maybe ChartInstance)
+  let _byId = getChartByCanvasId :: String -> Effect (Maybe ChartInstance)
+  let _registry = chartRegistry :: Effect Foreign
   -- Default options record exists and has the expected field shape (record
   -- pattern match would fail to compile if any field was renamed).
   case defaultInteractionOptions of
@@ -2898,6 +3056,925 @@ testInteractionOptionsMarshaling = do
     { actual: Array.sort (Object.keys withAll)
     , expected: ["axis", "includeInvisible", "intersect"]
     }
+
+-- ============================================================================
+-- #20 Scriptable options — core infrastructure (preview)
+-- ============================================================================
+
+-- | Exercises `scriptableToForeign` / `scriptableIndexableToForeign` directly
+-- | without routing through a real dataset field (since no fields consume
+-- | `Scriptable` yet — #21 and #22 will). Verifies:
+-- |
+-- |   * `SVal` / `SIVal` pass through the inner encoder unchanged
+-- |   * `SIArray` maps the encoder element-wise
+-- |   * `SFn` / `SIFn` produce a JS callable that applies the encoder to
+-- |     the PS function's return value at call time
+-- |   * `hasScriptable` / `hasScriptableIndexable` correctly discriminate
+-- |     the function form (the bit consulted by the overlay router)
+testScriptableInfrastructure :: Effect Unit
+testScriptableInfrastructure = do
+  let
+    enc :: String -> Foreign
+    enc = unsafeToForeign
+
+    dummyCtx :: ScriptableContext
+    dummyCtx =
+      { active: false
+      , chart: unsafeToForeign {}
+      , dataIndex: 0
+      , dataset: unsafeToForeign {}
+      , datasetIndex: 0
+      , mode: "default"
+      , parsed: unsafeToForeign {}
+      , raw: unsafeToForeign {}
+      , "type": "line"
+      }
+
+  -- SVal: encoder applied directly
+  let staticF = scriptableToForeign enc (SVal "red")
+  assertEqual { actual: (unsafeCoerce staticF :: String), expected: "red" }
+
+  -- SFn: wrapped JS function applies the encoder to its result
+  let fnF = scriptableToForeign enc (SFn (\_ -> "blue"))
+  let staticFn = unsafeCoerce fnF :: ScriptableContext -> Foreign
+  assertEqual
+    { actual: (unsafeCoerce (staticFn dummyCtx) :: String), expected: "blue" }
+
+  -- Context values can influence the result (smoke: function reads `dataIndex`)
+  let idxF = scriptableToForeign enc
+        (SFn (\ctx -> if ctx.dataIndex == 0 then "first" else "other"))
+  let idxFn = unsafeCoerce idxF :: ScriptableContext -> Foreign
+  assertEqual
+    { actual: (unsafeCoerce (idxFn dummyCtx) :: String), expected: "first" }
+  assertEqual
+    { actual: (unsafeCoerce (idxFn (dummyCtx { dataIndex = 3 })) :: String)
+    , expected: "other"
+    }
+
+  -- hasScriptable discriminates
+  assertFalse (hasScriptable (SVal "x"))
+  assertTrue' "SFn is scriptable" (hasScriptable (SFn (\_ -> "x")))
+
+  -- SIVal: encoder passes through
+  let sival = scriptableIndexableToForeign enc (SIVal "one")
+  assertEqual { actual: (unsafeCoerce sival :: String), expected: "one" }
+
+  -- SIArray: encoder mapped over every element
+  let siarr = scriptableIndexableToForeign enc (SIArray ["a", "b", "c"])
+  assertEqual
+    { actual: (unsafeCoerce siarr :: Array String), expected: ["a", "b", "c"] }
+
+  -- SIFn: same closure-wrapping treatment as SFn
+  let sifnF = scriptableIndexableToForeign enc (SIFn (\_ -> "green"))
+  let sifn = unsafeCoerce sifnF :: ScriptableContext -> Foreign
+  assertEqual
+    { actual: (unsafeCoerce (sifn dummyCtx) :: String), expected: "green" }
+
+  -- hasScriptableIndexable discriminates — only SIFn flips the overlay bit
+  assertFalse (hasScriptableIndexable (SIVal "x"))
+  assertFalse (hasScriptableIndexable (SIArray ["x"]))
+  assertTrue' "SIFn is scriptable" (hasScriptableIndexable (SIFn (\_ -> "x")))
+
+  -- Eq / Show smoke: SVal/SIVal derive structurally, SFn/SIFn are opaque.
+  assertTrue' "SVal Eq" ((SVal "a" :: Scriptable String) == SVal "a")
+  assertEqual { actual: show (SVal "a" :: Scriptable String), expected: "(SVal \"a\")" }
+  assertEqual { actual: show (SFn (\_ -> "a") :: Scriptable String), expected: "(SFn <function>)" }
+  -- SFn compares not-equal to itself (opaque)
+  let sfnA = SFn (\_ -> "a") :: Scriptable String
+  assertFalse (sfnA == sfnA)
+
+  -- SIArray Eq is structural; SIFn opaque
+  assertTrue' "SIArray Eq"
+    ((SIArray ["a", "b"] :: ScriptableIndexable String) == SIArray ["a", "b"])
+  assertEqual
+    { actual: show (SIArray ["a"] :: ScriptableIndexable String)
+    , expected: "(SIArray [\"a\"])"
+    }
+  assertEqual
+    { actual: show (SIFn (\_ -> "a") :: ScriptableIndexable String)
+    , expected: "(SIFn <function>)"
+    }
+
+  -- Smart constructors wrap in `Just` like `single` / `perItem` — verify
+  -- they return `Just` and the inner value matches the raw constructor.
+  assertEqual
+    { actual: (scriptableValue "red" :: Maybe (Scriptable String))
+    , expected: Just (SVal "red")
+    }
+  assertEqual
+    { actual: (siValue "red" :: Maybe (ScriptableIndexable String))
+    , expected: Just (SIVal "red")
+    }
+  assertEqual
+    { actual: (siArray ["a", "b"] :: Maybe (ScriptableIndexable String))
+    , expected: Just (SIArray ["a", "b"])
+    }
+  -- scriptableFn / siFn wrap opaque functions, so we only assert the
+  -- outer `Just` is present.
+  assertTrue' "scriptableFn returns Just"
+    (isJust (scriptableFn (\_ -> "x") :: Maybe (Scriptable String)))
+  assertTrue' "siFn returns Just"
+    (isJust (siFn (\_ -> "x") :: Maybe (ScriptableIndexable String)))
+
+  -- Transforming encoder: prove the encoder actually runs, and runs in
+  -- the right place. An identity encoder (like `unsafeToForeign :: String
+  -- -> Foreign`) can't distinguish between `enc(fn(ctx))` and `fn(ctx)`,
+  -- so we use an encoder that prepends a marker to the input.
+  let
+    markerEnc :: String -> Foreign
+    markerEnc s = unsafeToForeign ("ENC:" <> s)
+
+  -- SVal: encoder runs eagerly
+  assertEqual
+    { actual: (unsafeCoerce (scriptableToForeign markerEnc (SVal "red")) :: String)
+    , expected: "ENC:red"
+    }
+
+  -- SFn: encoder runs inside the wrapped closure at call time
+  let markedFnF = scriptableToForeign markerEnc (SFn (\_ -> "blue"))
+  let markedFn = unsafeCoerce markedFnF :: ScriptableContext -> Foreign
+  assertEqual
+    { actual: (unsafeCoerce (markedFn dummyCtx) :: String), expected: "ENC:blue" }
+
+  -- SIVal: encoder runs eagerly (not just unsafeToForeign passthrough)
+  assertEqual
+    { actual: (unsafeCoerce (scriptableIndexableToForeign markerEnc (SIVal "one")) :: String)
+    , expected: "ENC:one"
+    }
+
+  -- SIArray: encoder runs on EVERY element (not just the wrapper)
+  assertEqual
+    { actual: (unsafeCoerce (scriptableIndexableToForeign markerEnc (SIArray ["a", "b", "c"])) :: Array String)
+    , expected: ["ENC:a", "ENC:b", "ENC:c"]
+    }
+
+  -- SIFn: encoder runs inside the wrapped closure at call time
+  let markedSiFnF = scriptableIndexableToForeign markerEnc (SIFn (\_ -> "green"))
+  let markedSiFn = unsafeCoerce markedSiFnF :: ScriptableContext -> Foreign
+  assertEqual
+    { actual: (unsafeCoerce (markedSiFn dummyCtx) :: String), expected: "ENC:green" }
+
+  -- SIFn opacity: two SIFn values never compare equal (mirrors SFn behaviour)
+  let siFnA = SIFn (\_ -> "a") :: ScriptableIndexable String
+  assertFalse (siFnA == siFnA)
+
+  -- Cross-constructor inequality — the catch-all `eq _ _ = false` branch
+  -- must not accidentally claim different constructors are equal.
+  assertFalse ((SVal "a" :: Scriptable String) == SFn (\_ -> "a"))
+  assertFalse ((SIVal "a" :: ScriptableIndexable String) == SIArray ["a"])
+  assertFalse ((SIVal "a" :: ScriptableIndexable String) == SIFn (\_ -> "a"))
+  assertFalse ((SIArray ["a"] :: ScriptableIndexable String) == SIFn (\_ -> "a"))
+
+-- ============================================================================
+-- #21 Scriptable dataset colors — end-to-end through the encoder / overlay path
+-- ============================================================================
+
+-- | Exercises the full #21 pipeline for the 8 migrated dataset color fields:
+-- | JSON encoder behaviour (`SIVal` / `SIArray` / `SIFn`), overlay extraction
+-- | (plain CSS stays on the JSON path; non-CSS colors and `SIFn` get routed
+-- | through overlays), and that `SIFn` closures produced by the Scriptable
+-- | module correctly apply `colorToForeign` when called with a real context.
+testScriptableDatasetColors :: Effect Unit
+testScriptableDatasetColors = do
+  -- (1) SIVal CSS: plain string in JSON, no overlay
+  let dsStatic = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , backgroundColor = siValue (css "#ff0000")
+        , borderColor = siValue (css "#00ff00")
+        }
+  let jsonStatic = toChartJsConfig (defaultConfig { datasets = [dsStatic] })
+  case getFirstDataset jsonStatic of
+    Nothing -> assertTrue' "dataset should be present" false
+    Just obj -> do
+      case Object.lookup "backgroundColor" obj of
+        Just v | Just s <- Json.toString v -> assertEqual { actual: s, expected: "#ff0000" }
+        _ -> assertTrue' "backgroundColor string" false
+      case Object.lookup "borderColor" obj of
+        Just v | Just s <- Json.toString v -> assertEqual { actual: s, expected: "#00ff00" }
+        _ -> assertTrue' "borderColor string" false
+  assertTrue' "static CSS yields no overlay" (isNothing (extractDatasetOverlays [dsStatic]))
+
+  -- (2) SIArray CSS: JSON array, still no overlay
+  let dsArray = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0, 3.0]
+        , backgroundColor = siArray [css "red", css "green", css "blue"]
+        }
+  let jsonArray = toChartJsConfig (defaultConfig { datasets = [dsArray] })
+  case getFirstDatasetField "backgroundColor" jsonArray of
+    Just v | Just arr <- Json.toArray v ->
+      assertEqual { actual: Array.length arr, expected: 3 }
+    _ -> assertTrue' "backgroundColor array" false
+  assertTrue' "CSS array yields no overlay" (isNothing (extractDatasetOverlays [dsArray]))
+
+  -- (3) SIArray with a mixed gradient routes through the overlay path
+  -- (any non-CSS element in the array flips needsColorOverlay)
+  let fakeGradient = unsafeCoerce { fake: "g" } :: CanvasGradient
+  let dsMixed = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0]
+        , backgroundColor = siArray [css "red", GradientColor fakeGradient]
+        }
+  case extractDatasetOverlays [dsMixed] of
+    Nothing -> assertTrue' "mixed CSS/gradient should overlay" false
+    Just overlays -> do
+      let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      assertTrue' "overlay has backgroundColor" (isJust (Object.lookup "backgroundColor" o))
+
+  -- (4) SIFn: the JSON encoder emits `null` so the JS config object has
+  -- a slot Chart.js won't choke on; the overlay merge replaces it with
+  -- the real JS closure.
+  let dsFn = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0]
+        , backgroundColor = Just (SIFn (\ctx -> if ctx.dataIndex == 0 then css "red" else css "blue"))
+        }
+  let jsonFn = toChartJsConfig (defaultConfig { datasets = [dsFn] })
+  case getFirstDatasetField "backgroundColor" jsonFn of
+    Just v -> assertTrue' "SIFn serialises as JSON null" (Json.isNull v)
+    Nothing -> assertTrue' "backgroundColor key present even for SIFn" false
+
+  -- (5) SIFn flips the overlay bit — the config needs routing through the
+  -- overlay-enabled FFI path.
+  case extractDatasetOverlays [dsFn] of
+    Nothing -> assertTrue' "SIFn should trigger overlay" false
+    Just overlays -> do
+      let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      case Object.lookup "backgroundColor" o of
+        Nothing -> assertTrue' "overlay has backgroundColor" false
+        Just bgForeign -> do
+          -- The overlay value is a JS function (ctx) => color-string.
+          -- Invoke it with a dummy context and verify colorToForeign ran.
+          let bgFn = unsafeCoerce bgForeign :: ScriptableContext -> Foreign
+          let dummyCtx :: ScriptableContext
+              dummyCtx =
+                { active: false
+                , chart: unsafeToForeign {}
+                , dataIndex: 0
+                , dataset: unsafeToForeign {}
+                , datasetIndex: 0
+                , mode: "default"
+                , parsed: unsafeToForeign {}
+                , raw: unsafeToForeign {}
+                , "type": "bar"
+                }
+          assertEqual
+            { actual: (unsafeCoerce (bgFn dummyCtx) :: String), expected: "red" }
+          assertEqual
+            { actual: (unsafeCoerce (bgFn (dummyCtx { dataIndex = 1 })) :: String)
+            , expected: "blue"
+            }
+          -- The function also works when it returns a gradient — the
+          -- encoder passes the gradient reference through unchanged.
+          let gradFn = SIFn (\_ -> GradientColor fakeGradient) :: ScriptableIndexable Color
+          let gradF = scriptableIndexableColorToForeign gradFn
+          let gradRes = (unsafeCoerce gradF :: ScriptableContext -> Foreign) dummyCtx
+          let gradTag = (unsafeCoerce gradRes :: { fake :: String }).fake
+          assertEqual { actual: gradTag, expected: "g" }
+
+  -- (6) hasOverlays picks up the SIFn via extractDatasetOverlays, so
+  -- createChartAuto dispatches to the overlay-aware FFI helper.
+  let cfgFn = defaultConfig { datasets = [dsFn] }
+  assertTrue' "hasOverlays sees SIFn" (hasOverlays defaultCallbacks cfgFn)
+
+  -- (7) Each of the 8 migrated color fields individually triggers the
+  -- overlay path when given an SIFn value. Guards against bugs where
+  -- only a subset of fields were wired into extractDatasetOverlay.
+  let scriptedRed = SIFn (\_ -> css "red") :: ScriptableIndexable Color
+  let dsAllFn = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , backgroundColor = Just scriptedRed
+        , borderColor = Just scriptedRed
+        , hoverBackgroundColor = Just scriptedRed
+        , hoverBorderColor = Just scriptedRed
+        , pointBackgroundColor = Just scriptedRed
+        , pointBorderColor = Just scriptedRed
+        , pointHoverBackgroundColor = Just scriptedRed
+        , pointHoverBorderColor = Just scriptedRed
+        }
+  case extractDatasetOverlays [dsAllFn] of
+    Nothing -> assertTrue' "all-SIFn dataset should overlay" false
+    Just overlays -> do
+      let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      assertEqual
+        { actual: Array.sort (Object.keys o)
+        , expected:
+            [ "backgroundColor"
+            , "borderColor"
+            , "hoverBackgroundColor"
+            , "hoverBorderColor"
+            , "pointBackgroundColor"
+            , "pointBorderColor"
+            , "pointHoverBackgroundColor"
+            , "pointHoverBorderColor"
+            ]
+        }
+
+-- ============================================================================
+-- DatasetDefaults overlays — same overlay categories (gradient/pattern
+-- colors, SIFn, image point styles, segment) must work on the per-chart-
+-- type defaults under `options.datasets.{line,bar,...}`, not just on
+-- dataset instances. Regression pin against a silent-drop bug that
+-- existed before the row-polymorphic extractor.
+-- ============================================================================
+
+testDatasetsDefaultsOverlays :: Effect Unit
+testDatasetsDefaultsOverlays = do
+  -- Nothing → Nothing (all chart-type slots are empty)
+  assertTrue' "empty defaults yield no overlay"
+    (isNothing (extractDatasetsDefaultsOverlay defaultDatasetsDefaults))
+
+  -- All-CSS defaults → Nothing (JSON path handles them)
+  let allCssLine = defaultDatasetDefaults
+        { backgroundColor = siValue (css "#aaa")
+        , borderColor = siArray [css "red", css "blue"]
+        }
+  let ddsCss = defaultDatasetsDefaults { line = Just allCssLine }
+  assertTrue' "all-CSS defaults yield no overlay"
+    (isNothing (extractDatasetsDefaultsOverlay ddsCss))
+
+  -- SIFn on the `line` slot → overlay emitted, keyed under "line"
+  let scriptedLine = defaultDatasetDefaults
+        { backgroundColor = Just (SIFn (\_ -> css "#fn-line"))
+        }
+  let ddsFn = defaultDatasetsDefaults { line = Just scriptedLine }
+  case extractDatasetsDefaultsOverlay ddsFn of
+    Nothing -> assertTrue' "SIFn defaults should overlay" false
+    Just f -> do
+      let o = unsafeCoerce f :: Object.Object Foreign
+      assertEqual { actual: Object.keys o, expected: ["line"] }
+      case Object.lookup "line" o of
+        Nothing -> assertTrue' "overlay has line entry" false
+        Just lineF -> do
+          let lineObj = unsafeCoerce lineF :: Object.Object Foreign
+          assertTrue' "line entry has backgroundColor"
+            (isJust (Object.lookup "backgroundColor" lineObj))
+
+  -- Mixed: line has SIFn, bar has a gradient, doughnut is all-CSS (skipped)
+  let fakeGradient = unsafeCoerce { fake: "g" } :: CanvasGradient
+  let barWithGrad = defaultDatasetDefaults
+        { borderColor = siValue (GradientColor fakeGradient)
+        }
+  let doughnutCss = defaultDatasetDefaults
+        { backgroundColor = siValue (css "#bbb")
+        }
+  let ddsMixed = defaultDatasetsDefaults
+        { line = Just scriptedLine
+        , bar = Just barWithGrad
+        , doughnut = Just doughnutCss
+        }
+  case extractDatasetsDefaultsOverlay ddsMixed of
+    Nothing -> assertTrue' "mixed defaults should overlay" false
+    Just f -> do
+      let o = unsafeCoerce f :: Object.Object Foreign
+      -- Only `line` and `bar` have non-JSON content. `doughnut` is
+      -- all-CSS and must NOT appear in the overlay.
+      assertEqual
+        { actual: Array.sort (Object.keys o), expected: ["bar", "line"] }
+
+  -- Image pointStyle on defaults is also routed via extractDatasetOverlay
+  -- since the row-polymorphic extractor handles pointStyle too.
+  let fakeImg = unsafeToForeign { tag: "fake-image-ref" }
+  let scatterWithImage = defaultDatasetDefaults
+        { pointStyle = siValue (PSImage fakeImg)
+        }
+  let ddsScatter = defaultDatasetsDefaults { scatter = Just scatterWithImage }
+  case extractDatasetsDefaultsOverlay ddsScatter of
+    Nothing -> assertTrue' "image pointStyle defaults should overlay" false
+    Just f -> do
+      let o = unsafeCoerce f :: Object.Object Foreign
+      assertEqual { actual: Object.keys o, expected: ["scatter"] }
+
+  -- hasOverlays picks up a SIFn on defaults even when cfg.datasets is
+  -- empty and there are no callbacks. This is the critical regression
+  -- pin — before the fix, this would return false and createChartAuto
+  -- would dispatch to the plain createChart, silently dropping the fn.
+  let cfgDefaultsOnly = defaultConfig
+        { options = defaultOptions { datasets = Just ddsFn }
+        }
+  assertTrue' "hasOverlays sees SIFn on defaults"
+    (hasOverlays defaultCallbacks cfgDefaultsOnly)
+
+  -- buildOverlays surfaces the new `datasetsDefaultsOverlay` key.
+  let built = buildOverlays defaultCallbacks cfgDefaultsOnly
+  let builtObj = unsafeCoerce built :: Object.Object Foreign
+  assertTrue' "buildOverlays has datasetsDefaultsOverlay"
+    (isJust (Object.lookup "datasetsDefaultsOverlay" builtObj))
+
+  -- Non-color SIFn on DatasetsDefaults (#22 combined with the defaults
+  -- overlay path). The row-polymorphic extractDatasetOverlay handles
+  -- these fields on DatasetDefaults the same way it does on Dataset
+  -- instances, but without a regression pin a future refactor could
+  -- break the generalization.
+  let barWithSIFn = defaultDatasetDefaults
+        { borderWidth = Just (SIFn (\_ -> BarBorderWidthUniform 5.0))
+        , borderRadius = Just (SIFn (\_ -> BarBorderRadiusUniform 3.0))
+        }
+  let ddsNonColor = defaultDatasetsDefaults { bar = Just barWithSIFn }
+  case extractDatasetsDefaultsOverlay ddsNonColor of
+    Nothing -> assertTrue' "non-color SIFn on defaults should overlay" false
+    Just f -> do
+      let o = unsafeCoerce f :: Object.Object Foreign
+      assertEqual { actual: Object.keys o, expected: ["bar"] }
+      case Object.lookup "bar" o of
+        Nothing -> assertTrue' "bar entry present" false
+        Just barF -> do
+          let barObj = unsafeCoerce barF :: Object.Object Foreign
+          assertEqual
+            { actual: Array.sort (Object.keys barObj)
+            , expected: ["borderRadius", "borderWidth"]
+            }
+
+-- ============================================================================
+-- #22 Scriptable remaining dataset properties — JSON + overlay coverage
+-- ============================================================================
+
+-- | Exercises #22 beyond the color fields that #21 already covered. Verifies:
+-- |
+-- |   * `ScriptableIndexable` JSON encoding for compound field types
+-- |     (`BarBorderWidth`, `BarBorderRadius`, `BorderSkipped`, `BorderAlign`,
+-- |     `Number`, `Boolean`)
+-- |   * `ScriptableIndexable PointStyle` preserving the existing `PSImage`
+-- |     overlay routing and adding the new `SIFn` trigger
+-- |   * `Scriptable Fill` — the only non-indexable `Scriptable a` field.
+-- |     `SVal` serializes through the JSON path, `SFn` emits null and
+-- |     routes through the overlay path
+-- |   * overlay extraction firing for all the newly-migrated fields when
+-- |     any of them carries an `SIFn` / `SFn`, individually verified so a
+-- |     future change dropping one field from `extractDatasetOverlay`
+-- |     gets caught
+testScriptableRemainingProperties :: Effect Unit
+testScriptableRemainingProperties = do
+  -- (1) Static JSON encoding for scriptable-indexable compound types.
+  let dsBar = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0]
+        , borderWidth = siValue (BarBorderWidthUniform 3.0)
+        , borderRadius = siValue (BarBorderRadiusUniform 4.0)
+        , borderSkipped = siValue BSBottom
+        , borderAlign = siValue BACenter
+        , circular = siValue true
+        , inflateAmount = siValue 2.0
+        , base = siValue 0.0
+        , pointRadius = siValue 5.0
+        , offset = siValue 10.0
+        }
+  case getFirstDataset (toChartJsConfig (defaultConfig { datasets = [dsBar] })) of
+    Nothing -> assertTrue' "dsBar dataset present" false
+    Just obj -> do
+      assertEqual
+        { actual: Object.lookup "borderWidth" obj >>= Json.toNumber
+        , expected: Just 3.0
+        }
+      assertEqual
+        { actual: Object.lookup "borderRadius" obj >>= Json.toNumber
+        , expected: Just 4.0
+        }
+      assertEqual
+        { actual: Object.lookup "borderSkipped" obj >>= Json.toString
+        , expected: Just "bottom"
+        }
+      assertEqual
+        { actual: Object.lookup "borderAlign" obj >>= Json.toString
+        , expected: Just "center"
+        }
+      assertEqual
+        { actual: Object.lookup "circular" obj >>= Json.toBoolean
+        , expected: Just true
+        }
+      assertEqual
+        { actual: Object.lookup "pointRadius" obj >>= Json.toNumber
+        , expected: Just 5.0
+        }
+  assertTrue' "dsBar has no overlay" (isNothing (extractDatasetOverlays [dsBar]))
+
+  -- (2) SIArray encoding for compound types.
+  let dsArray = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0, 3.0]
+        , borderWidth = siArray
+            [ BarBorderWidthUniform 1.0
+            , BarBorderWidthUniform 2.0
+            , BarBorderWidthUniform 3.0
+            ]
+        , pointRadius = siArray [4.0, 6.0, 8.0]
+        }
+  case getFirstDatasetField "borderWidth" (toChartJsConfig (defaultConfig { datasets = [dsArray] })) >>= Json.toArray of
+    Just arr -> assertEqual { actual: Array.length arr, expected: 3 }
+    Nothing -> assertTrue' "borderWidth array" false
+  assertTrue' "dsArray static has no overlay" (isNothing (extractDatasetOverlays [dsArray]))
+
+  -- (3) `SIFn` on a numeric field emits null and routes to overlay.
+  let dsFnBw = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0]
+        , borderWidth = Just (SIFn (\ctx -> BarBorderWidthUniform (toNumber ctx.dataIndex + 1.0)))
+        }
+  case getFirstDatasetField "borderWidth" (toChartJsConfig (defaultConfig { datasets = [dsFnBw] })) of
+    Just v -> assertTrue' "SIFn borderWidth serialises null" (Json.isNull v)
+    Nothing -> assertTrue' "borderWidth key present" false
+  case extractDatasetOverlays [dsFnBw] of
+    Nothing -> assertTrue' "SIFn borderWidth triggers overlay" false
+    Just overlays -> do
+      let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      assertTrue' "overlay has borderWidth" (isJust (Object.lookup "borderWidth" o))
+      case Object.lookup "borderWidth" o of
+        Nothing -> assertTrue' "have key" false
+        Just bwF -> do
+          let bwFn = unsafeCoerce bwF :: ScriptableContext -> Foreign
+          let dummyCtx :: ScriptableContext
+              dummyCtx =
+                { active: false
+                , chart: unsafeToForeign {}
+                , dataIndex: 2
+                , dataset: unsafeToForeign {}
+                , datasetIndex: 0
+                , mode: "default"
+                , parsed: unsafeToForeign {}
+                , raw: unsafeToForeign {}
+                , "type": "bar"
+                }
+          -- BarBorderWidthUniform serializes as a plain Number; ctx.dataIndex=2
+          -- plus 1.0 → 3.0.
+          assertEqual
+            { actual: (unsafeCoerce (bwFn dummyCtx) :: Number), expected: 3.0 }
+
+  -- (3b) SIFn returning BarBorderWidthPerSide — the Foreign encoder must
+  -- unwrap `Maybe Number` fields into a plain JS object (not pass PS
+  -- `Just`/`Nothing` wrappers through). This is the edge case that
+  -- the review caught as a bug.
+  let dsFnBwSide = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , borderWidth = Just (SIFn (\_ -> BarBorderWidthPerSide
+            { top: Just 1.0, right: Nothing, bottom: Just 2.0, left: Nothing }))
+        }
+  case extractDatasetOverlays [dsFnBwSide] of
+    Nothing -> assertTrue' "PerSide SIFn triggers overlay" false
+    Just overlays -> do
+      let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      case Object.lookup "borderWidth" o of
+        Nothing -> assertTrue' "overlay has borderWidth" false
+        Just bwPsF -> do
+          let dummyCtx2 :: ScriptableContext
+              dummyCtx2 =
+                { active: false
+                , chart: unsafeToForeign {}
+                , dataIndex: 0
+                , dataset: unsafeToForeign {}
+                , datasetIndex: 0
+                , mode: "default"
+                , parsed: unsafeToForeign {}
+                , raw: unsafeToForeign {}
+                , "type": "bar"
+                }
+          let bwPsFn = unsafeCoerce bwPsF :: ScriptableContext -> Foreign
+          let result = unsafeCoerce (bwPsFn dummyCtx2) :: Object.Object Foreign
+          -- Only `top` and `bottom` were set (Just); `right`/`left` were
+          -- Nothing and must NOT appear in the output.
+          assertEqual
+            { actual: Array.sort (Object.keys result)
+            , expected: ["bottom", "top"]
+            }
+          case Object.lookup "top" result of
+            Just topV -> assertEqual { actual: (unsafeCoerce topV :: Number), expected: 1.0 }
+            Nothing -> assertTrue' "top value present" false
+          case Object.lookup "bottom" result of
+            Just botV -> assertEqual { actual: (unsafeCoerce botV :: Number), expected: 2.0 }
+            Nothing -> assertTrue' "bottom value present" false
+
+  -- (3c) SIFn returning BSFalse — must serialize as boolean `false`,
+  -- not as a string.
+  let dsBsF = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , borderSkipped = Just (SIFn (\_ -> BSFalse))
+        }
+  case extractDatasetOverlays [dsBsF] of
+    Nothing -> assertTrue' "BSFalse SIFn triggers overlay" false
+    Just overlays -> do
+      let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      case Object.lookup "borderSkipped" o of
+        Nothing -> assertTrue' "overlay has borderSkipped" false
+        Just bsF -> do
+          let dummyCtx3 :: ScriptableContext
+              dummyCtx3 =
+                { active: false
+                , chart: unsafeToForeign {}
+                , dataIndex: 0
+                , dataset: unsafeToForeign {}
+                , datasetIndex: 0
+                , mode: "default"
+                , parsed: unsafeToForeign {}
+                , raw: unsafeToForeign {}
+                , "type": "bar"
+                }
+          let bsFn = unsafeCoerce bsF :: ScriptableContext -> Foreign
+          assertEqual
+            { actual: (unsafeCoerce (bsFn dummyCtx3) :: Boolean), expected: false }
+
+  -- (4) `Scriptable Fill` — static `SVal` serializes through JSON,
+  -- `SFn` emits null + routes to overlay.
+  let dsFillStatic = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , fill = Just (SVal (FillRelative "+1"))
+        }
+  case getFirstDatasetField "fill" (toChartJsConfig (defaultConfig { datasets = [dsFillStatic] })) of
+    Just v -> assertEqual { actual: Json.toString v, expected: Just "+1" }
+    Nothing -> assertTrue' "fill key present" false
+  assertTrue' "SVal fill → no overlay" (isNothing (extractDatasetOverlays [dsFillStatic]))
+
+  let dsFillFn = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , fill = Just (SFn (\_ -> FillOrigin))
+        }
+  case getFirstDatasetField "fill" (toChartJsConfig (defaultConfig { datasets = [dsFillFn] })) of
+    Just v -> assertTrue' "SFn fill → null" (Json.isNull v)
+    Nothing -> assertTrue' "fill key present" false
+  case extractDatasetOverlays [dsFillFn] of
+    Nothing -> assertTrue' "SFn fill triggers overlay" false
+    Just overlays -> do
+      let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      case Object.lookup "fill" o of
+        Nothing -> assertTrue' "overlay has fill" false
+        Just fillF -> do
+          let fillFn = unsafeCoerce fillF :: ScriptableContext -> Foreign
+          let dummyCtx :: ScriptableContext
+              dummyCtx =
+                { active: false
+                , chart: unsafeToForeign {}
+                , dataIndex: 0
+                , dataset: unsafeToForeign {}
+                , datasetIndex: 0
+                , mode: "default"
+                , parsed: unsafeToForeign {}
+                , raw: unsafeToForeign {}
+                , "type": "line"
+                }
+          -- FillOrigin encodes to the string "origin" via fillToForeign
+          assertEqual
+            { actual: (unsafeCoerce (fillFn dummyCtx) :: String), expected: "origin" }
+
+  -- (4b) FillDisabled serializes as boolean false, FillAbsolute as number.
+  let dsFillDisabled = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , fill = Just (SFn (\_ -> FillDisabled))
+        }
+  case extractDatasetOverlays [dsFillDisabled] of
+    Nothing -> assertTrue' "SFn FillDisabled triggers overlay" false
+    Just overlays -> do
+      let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      case Object.lookup "fill" o of
+        Nothing -> assertTrue' "overlay has fill" false
+        Just fdf -> do
+          let dummyCtx4 :: ScriptableContext
+              dummyCtx4 =
+                { active: false
+                , chart: unsafeToForeign {}
+                , dataIndex: 0
+                , dataset: unsafeToForeign {}
+                , datasetIndex: 0
+                , mode: "default"
+                , parsed: unsafeToForeign {}
+                , raw: unsafeToForeign {}
+                , "type": "line"
+                }
+          let fdFn = unsafeCoerce fdf :: ScriptableContext -> Foreign
+          assertEqual
+            { actual: (unsafeCoerce (fdFn dummyCtx4) :: Boolean), expected: false }
+
+  let dsFillAbs = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , fill = Just (SFn (\_ -> FillAbsolute 3))
+        }
+  case extractDatasetOverlays [dsFillAbs] of
+    Nothing -> assertTrue' "SFn FillAbsolute triggers overlay" false
+    Just overlays -> do
+      let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      case Object.lookup "fill" o of
+        Nothing -> assertTrue' "overlay has fill" false
+        Just faf -> do
+          let dummyCtx5 :: ScriptableContext
+              dummyCtx5 =
+                { active: false
+                , chart: unsafeToForeign {}
+                , dataIndex: 0
+                , dataset: unsafeToForeign {}
+                , datasetIndex: 0
+                , mode: "default"
+                , parsed: unsafeToForeign {}
+                , raw: unsafeToForeign {}
+                , "type": "line"
+                }
+          let faFn = unsafeCoerce faf :: ScriptableContext -> Foreign
+          assertEqual
+            { actual: (unsafeCoerce (faFn dummyCtx5) :: Number), expected: 3.0 }
+
+  -- (5) `ScriptableIndexable PointStyle` — PSImage overlay routing still
+  -- works AND the new SIFn path also triggers overlay extraction.
+  let fakeImg = unsafeToForeign { tag: "fake-image-ref" }
+  let dsImage = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , pointStyle = siValue (PSImage fakeImg)
+        }
+  case extractDatasetOverlays [dsImage] of
+    Nothing -> assertTrue' "PSImage still routes to overlay" false
+    Just overlays -> do
+      let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      assertTrue' "overlay has pointStyle" (isJust (Object.lookup "pointStyle" o))
+
+  let dsPsFn = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0]
+        , pointStyle = Just (SIFn (\ctx -> if ctx.dataIndex == 0 then PSCircle else PSRect))
+        }
+  case extractDatasetOverlays [dsPsFn] of
+    Nothing -> assertTrue' "SIFn pointStyle should overlay" false
+    Just overlays -> do
+      let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      assertTrue' "overlay has pointStyle" (isJust (Object.lookup "pointStyle" o))
+      -- Invoke the wrapped closure to verify pointStyleToForeign runs
+      -- inside it — the function should return the string-encoded
+      -- point style, not a PS ADT value.
+      case Object.lookup "pointStyle" o of
+        Nothing -> assertTrue' "pointStyle key" false
+        Just psF -> do
+          let psFn = unsafeCoerce psF :: ScriptableContext -> Foreign
+          let dummyCtx6 :: ScriptableContext
+              dummyCtx6 =
+                { active: false
+                , chart: unsafeToForeign {}
+                , dataIndex: 0
+                , dataset: unsafeToForeign {}
+                , datasetIndex: 0
+                , mode: "default"
+                , parsed: unsafeToForeign {}
+                , raw: unsafeToForeign {}
+                , "type": "line"
+                }
+          assertEqual
+            { actual: (unsafeCoerce (psFn dummyCtx6) :: String), expected: "circle" }
+          assertEqual
+            { actual: (unsafeCoerce (psFn (dummyCtx6 { dataIndex = 1 })) :: String)
+            , expected: "rect"
+            }
+  -- A pure-enum pointStyle (no PSImage, no SIFn) should NOT appear in overlay.
+  let dsPsStatic = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0]
+        , pointStyle = siArray [PSCircle, PSRect]
+        }
+  assertTrue' "all-static pointStyle → no overlay"
+    (isNothing (extractDatasetOverlays [dsPsStatic]))
+
+  -- (6) Per-field SIFn overlay coverage. Each migrated field is individually
+  -- placed on its own dataset and the overlay is inspected. Guards against
+  -- a bug that drops one field from extractDatasetOverlay.
+  let sfNum = SIFn (\_ -> 7.0) :: ScriptableIndexable Number
+  let sfBool = SIFn (\_ -> true) :: ScriptableIndexable Boolean
+
+  let checkField ds key = case extractDatasetOverlays [ds] of
+        Nothing -> assertTrue' ("overlay for " <> key) false
+        Just overlays -> do
+          let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+          assertTrue' ("overlay has " <> key) (isJust (Object.lookup key o))
+
+  checkField (defaultDataset { hoverBorderWidth = Just sfNum }) "hoverBorderWidth"
+  checkField (defaultDataset { inflateAmount = Just sfNum }) "inflateAmount"
+  checkField (defaultDataset { base = Just sfNum }) "base"
+  checkField (defaultDataset { pointRadius = Just sfNum }) "pointRadius"
+  checkField (defaultDataset { pointBorderWidth = Just sfNum }) "pointBorderWidth"
+  checkField (defaultDataset { pointHitRadius = Just sfNum }) "pointHitRadius"
+  checkField (defaultDataset { pointRotation = Just sfNum }) "pointRotation"
+  checkField (defaultDataset { pointHoverRadius = Just sfNum }) "pointHoverRadius"
+  checkField (defaultDataset { pointHoverBorderWidth = Just sfNum }) "pointHoverBorderWidth"
+  checkField (defaultDataset { radius = Just sfNum }) "radius"
+  checkField (defaultDataset { hitRadius = Just sfNum }) "hitRadius"
+  checkField (defaultDataset { hoverRadius = Just sfNum }) "hoverRadius"
+  checkField (defaultDataset { offset = Just sfNum }) "offset"
+  checkField (defaultDataset { hoverOffset = Just sfNum }) "hoverOffset"
+  checkField (defaultDataset { rotation = Just sfNum }) "rotation"
+  checkField (defaultDataset { drawActiveElementsOnTop = Just sfBool }) "drawActiveElementsOnTop"
+  checkField
+    (defaultDataset { borderSkipped = Just (SIFn (\_ -> BSTop)) })
+    "borderSkipped"
+  checkField
+    (defaultDataset { borderRadius = Just (SIFn (\_ -> BarBorderRadiusUniform 4.0)) })
+    "borderRadius"
+  checkField
+    (defaultDataset { hoverBorderRadius = Just (SIFn (\_ -> BarBorderRadiusUniform 8.0)) })
+    "hoverBorderRadius"
+  checkField
+    (defaultDataset { borderAlign = Just (SIFn (\_ -> BAInner)) })
+    "borderAlign"
+  checkField
+    (defaultDataset { circular = Just (SIFn (\_ -> true)) })
+    "circular"
+
+-- ============================================================================
+-- #28 chartjs-plugin-datalabels — Foreign-typed field on both PluginsConfig
+-- and DatasetCommonRow. Since the config object is passed directly to
+-- Chart.js (no JSON.stringify), function-typed fields survive as-is.
+-- ============================================================================
+
+testDatalabelsPlugin :: Effect Unit
+testDatalabelsPlugin = do
+  -- (1) Default fields are Nothing.
+  assertTrue' "defaultPluginsConfig.datalabels Nothing"
+    (isNothing (defaultPluginsConfig.datalabels))
+  assertTrue' "defaultDataset.datalabels Nothing"
+    (isNothing defaultDataset.datalabels)
+  assertTrue' "defaultDatasetDefaults.datalabels Nothing"
+    (isNothing defaultDatasetDefaults.datalabels)
+
+  -- (2) Chart-level datalabels config appears at options.plugins.datalabels
+  -- in the JSON output. The Foreign value passes through unsafeCoerce → Json.
+  let dlConfig = unsafeToForeign { color: "red", display: true }
+  let cfg = defaultConfig
+        { options = defaultOptions
+            { plugins = Just (defaultPluginsConfig { datalabels = Just dlConfig })
+            }
+        }
+  let json = toChartJsConfig cfg
+  case Json.toObject json >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "plugins" >>= Json.toObject
+       >>= Object.lookup "datalabels" >>= Json.toObject of
+    Nothing -> assertTrue' "datalabels in plugins" false
+    Just dl -> do
+      assertEqual
+        { actual: Object.lookup "color" dl >>= Json.toString
+        , expected: Just "red"
+        }
+      assertEqual
+        { actual: Object.lookup "display" dl >>= Json.toBoolean
+        , expected: Just true
+        }
+
+  -- (3) Per-dataset datalabels config appears at data.datasets[0].datalabels.
+  let dsDl = defaultDataset
+        { "data" = fromNumbers [1.0]
+        , datalabels = Just (unsafeToForeign { color: "blue" })
+        }
+  let jsonDs = toChartJsConfig (defaultConfig { datasets = [dsDl] })
+  case getFirstDataset jsonDs of
+    Nothing -> assertTrue' "dataset present" false
+    Just obj -> do
+      case Object.lookup "datalabels" obj >>= Json.toObject of
+        Nothing -> assertTrue' "datalabels on dataset" false
+        Just dl -> assertEqual
+          { actual: Object.lookup "color" dl >>= Json.toString
+          , expected: Just "blue"
+          }
+
+  -- (4) Function-typed properties (formatter, listeners) survive the
+  -- unsafeCoerce to Json because no JSON.stringify happens — the config
+  -- object is passed directly to `new Chart()`. We verify the function
+  -- reference is still callable after round-tripping through the encoder.
+  let myFormatter = unsafeToForeign (\v _ -> "val:" <> show (unsafeCoerce v :: Number))
+  let dlWithFn = unsafeToForeign { formatter: myFormatter, color: "#fff" }
+  let cfgFn = defaultConfig
+        { options = defaultOptions
+            { plugins = Just (defaultPluginsConfig { datalabels = Just dlWithFn })
+            }
+        }
+  let jsonFn = toChartJsConfig cfgFn
+  case Json.toObject jsonFn >>= Object.lookup "options" >>= Json.toObject
+       >>= Object.lookup "plugins" >>= Json.toObject
+       >>= Object.lookup "datalabels" >>= Json.toObject of
+    Nothing -> assertTrue' "datalabels with fn" false
+    Just dl -> do
+      case Object.lookup "formatter" dl of
+        Nothing -> assertTrue' "formatter key present" false
+        Just fmtF -> do
+          let fmt = unsafeCoerce fmtF :: Number -> Foreign -> String
+          assertEqual
+            { actual: fmt 42.0 (unsafeToForeign {})
+            , expected: "val:42.0"
+            }
+
+  -- (5) Datalabels coexists with overlay-requiring fields on the same
+  -- dataset. The datalabels config rides the JSON path (unsafeCoerce)
+  -- while the SIFn color rides the overlay path. Object.assign in
+  -- mergeOverlays must NOT clobber the JSON-encoded datalabels key.
+  let dsCoexist = defaultDataset
+        { "data" = fromNumbers [1.0, 2.0]
+        , datalabels = Just (unsafeToForeign { color: "white" })
+        , backgroundColor = Just (SIFn (\_ -> css "red"))
+        }
+  -- JSON path emits datalabels; overlay path picks up backgroundColor.
+  let jsonCo = toChartJsConfig (defaultConfig { datasets = [dsCoexist] })
+  case getFirstDataset jsonCo of
+    Nothing -> assertTrue' "coexist dataset present" false
+    Just obj -> do
+      -- datalabels survived JSON encoding
+      case Object.lookup "datalabels" obj >>= Json.toObject of
+        Nothing -> assertTrue' "datalabels key in JSON" false
+        Just dl -> assertEqual
+          { actual: Object.lookup "color" dl >>= Json.toString
+          , expected: Just "white"
+          }
+      -- backgroundColor is null (SIFn placeholder for overlay)
+      case Object.lookup "backgroundColor" obj of
+        Just v -> assertTrue' "SIFn bg is null" (Json.isNull v)
+        Nothing -> assertTrue' "bg key present" false
+  -- The overlay has backgroundColor but NOT datalabels.
+  case extractDatasetOverlays [dsCoexist] of
+    Nothing -> assertTrue' "SIFn bg triggers overlay" false
+    Just overlays -> do
+      let o = unsafeCoerce (unsafePartial (Array.unsafeIndex overlays 0)) :: Object.Object Foreign
+      assertTrue' "overlay has bg" (isJust (Object.lookup "backgroundColor" o))
+      assertTrue' "overlay does NOT have datalabels"
+        (isNothing (Object.lookup "datalabels" o))
 
 -- ============================================================================
 -- Test Helpers

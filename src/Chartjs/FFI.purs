@@ -19,6 +19,17 @@ module Chartjs.FFI
   , getDatasetMeta
   , getElementsAtEventForMode
   , interactionOptionsToForeign
+  , toggleDataVisibility
+  , getDataVisibility
+  , getActiveElements
+  , setActiveElements
+  , isPluginEnabled
+  , getSortedVisibleDatasetMetas
+  , chartRegister
+  , chartUnregister
+  , getChartByElement
+  , getChartByCanvasId
+  , chartRegistry
   ) where
 
 import Prelude
@@ -28,6 +39,7 @@ import Data.Argonaut.Core (Json)
 import Data.Array (catMaybes)
 import Data.Maybe (Maybe)
 import Data.Nullable (Nullable, toNullable)
+import Data.Nullable as Nullable
 import Data.Tuple (Tuple(..))
 import Effect (Effect)
 import Effect.Uncurried (EffectFn1, EffectFn2, EffectFn3, EffectFn4, EffectFn5, runEffectFn1, runEffectFn2, runEffectFn3, runEffectFn4, runEffectFn5)
@@ -56,6 +68,20 @@ foreign import resizeChartImpl :: EffectFn3 ChartInstance (Nullable Number) (Nul
 foreign import clearChartImpl :: EffectFn1 ChartInstance ChartInstance
 foreign import getDatasetMetaImpl :: EffectFn2 ChartInstance Int Foreign
 foreign import getElementsAtEventForModeImpl :: EffectFn5 ChartInstance Event String Foreign Boolean (Array InteractionItem)
+
+foreign import toggleDataVisibilityImpl :: EffectFn2 ChartInstance Int Unit
+foreign import getDataVisibilityImpl :: EffectFn2 ChartInstance Int Boolean
+foreign import getActiveElementsImpl :: EffectFn1 ChartInstance (Array Foreign)
+foreign import setActiveElementsImpl :: EffectFn2 ChartInstance (Array { datasetIndex :: Int, index :: Int }) Unit
+foreign import isPluginEnabledImpl :: EffectFn2 ChartInstance String Boolean
+foreign import getSortedVisibleDatasetMetasImpl :: EffectFn1 ChartInstance (Array Foreign)
+
+-- #25 — Chart.js static registration / lookup APIs
+foreign import chartRegisterImpl :: EffectFn1 (Array Foreign) Unit
+foreign import chartUnregisterImpl :: EffectFn1 (Array Foreign) Unit
+foreign import getChartByElementImpl :: EffectFn1 HTMLElement (Nullable ChartInstance)
+foreign import getChartByCanvasIdImpl :: EffectFn1 String (Nullable ChartInstance)
+foreign import chartRegistryImpl :: Effect Foreign
 
 foreign import createChartWithCallbacksImpl :: EffectFn3 HTMLElement Json Foreign ChartInstance
 foreign import updateChartWithCallbacksImpl :: EffectFn4 ChartInstance Json Foreign (Nullable String) Unit
@@ -171,3 +197,86 @@ interactionOptionsToForeign opts =
     , map (\v -> Tuple "intersect" (unsafeToForeign v)) opts.intersect
     , map (\v -> Tuple "includeInvisible" (unsafeToForeign v)) opts.includeInvisible
     ]
+
+-- | Toggle the visibility of a single data element by its index within
+-- | the dataset. Inverts the current visibility flag on the matching
+-- | meta entry. Call `updateChart` afterwards to render the change.
+toggleDataVisibility :: ChartInstance -> Int -> Effect Unit
+toggleDataVisibility = runEffectFn2 toggleDataVisibilityImpl
+
+-- | Check whether a single data element is currently visible.
+getDataVisibility :: ChartInstance -> Int -> Effect Boolean
+getDataVisibility = runEffectFn2 getDataVisibilityImpl
+
+-- | Get the array of currently active (hovered or otherwise highlighted)
+-- | chart elements. Each entry is an opaque `Foreign` wrapping Chart.js's
+-- | `ActiveElement` (which has `datasetIndex`, `index`, and `element`).
+getActiveElements :: ChartInstance -> Effect (Array Foreign)
+getActiveElements = runEffectFn1 getActiveElementsImpl
+
+-- | Programmatically set the active elements (e.g. to highlight a data
+-- | point from outside a hover handler). Each entry must specify a
+-- | `datasetIndex` and `index`. Call `updateChart` to apply.
+setActiveElements :: ChartInstance -> Array { datasetIndex :: Int, index :: Int } -> Effect Unit
+setActiveElements = runEffectFn2 setActiveElementsImpl
+
+-- | Check whether a Chart.js plugin is currently enabled by its plugin id
+-- | (the string returned by the plugin's `id` field). Useful for
+-- | conditional behavior in custom plugins.
+isPluginEnabled :: ChartInstance -> String -> Effect Boolean
+isPluginEnabled = runEffectFn2 isPluginEnabledImpl
+
+-- | Get the sorted list of visible dataset metadata objects. Each entry
+-- | is the same opaque `Foreign` shape returned by `getDatasetMeta`,
+-- | filtered to only the visible datasets and sorted in draw order.
+getSortedVisibleDatasetMetas :: ChartInstance -> Effect (Array Foreign)
+getSortedVisibleDatasetMetas = runEffectFn1 getSortedVisibleDatasetMetasImpl
+
+-- | Register one or more Chart.js components (controllers, plugins,
+-- | scales, or elements) globally. Each item must be a JS object the
+-- | Chart.js registry recognizes — typically a controller class with an
+-- | `id` field. After registration, the component is available to all
+-- | subsequent chart instances in this process. Pair with `CustomType`
+-- | from `Chartjs.Types` (#27) to use a registered controller as a
+-- | chart type.
+-- |
+-- | The PS argument is `Array Foreign` because Chart.js components are
+-- | arbitrary JS objects (and registering plugins / controllers / scales
+-- | / elements works the same way at the API level). Build the
+-- | components in JS or via `unsafeToForeign` from PS.
+chartRegister :: Array Foreign -> Effect Unit
+chartRegister = runEffectFn1 chartRegisterImpl
+
+-- | Reverse `chartRegister`. Removes the given components from the
+-- | global registry. Mostly useful for tests; production code rarely
+-- | needs to unregister.
+chartUnregister :: Array Foreign -> Effect Unit
+chartUnregister = runEffectFn1 chartUnregisterImpl
+
+-- | Look up an existing chart instance by its canvas element. Returns
+-- | `Nothing` if no chart is currently bound to the canvas. Useful for
+-- | accessing a chart from outside the code that created it (e.g. from
+-- | a separate event handler that has only the DOM reference).
+getChartByElement :: HTMLElement -> Effect (Maybe ChartInstance)
+getChartByElement el = do
+  result <- runEffectFn1 getChartByElementImpl el
+  pure (Nullable.toMaybe result)
+
+-- | Look up an existing chart instance by canvas element id (the `id`
+-- | attribute of the underlying `<canvas>`). Returns `Nothing` if no
+-- | matching canvas exists or no chart is bound to it.
+getChartByCanvasId :: String -> Effect (Maybe ChartInstance)
+getChartByCanvasId canvasId = do
+  result <- runEffectFn1 getChartByCanvasIdImpl canvasId
+  pure (Nullable.toMaybe result)
+
+-- | Get the global Chart.js registry as an opaque `Foreign` value.
+-- | The registry exposes typed sub-registries (`controllers`, `plugins`,
+-- | `scales`, `elements`) plus generic `add` / `remove` methods. Use
+-- | this for advanced registration scenarios — registering a custom
+-- | interaction mode (via `Chart.helpers.registry`) or a custom tooltip
+-- | positioner, both of which the typed PureScript API does not yet
+-- | model. Consumers using this should reference Chart.js's registry
+-- | API docs directly.
+chartRegistry :: Effect Foreign
+chartRegistry = chartRegistryImpl

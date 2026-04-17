@@ -136,6 +136,36 @@ function mergeOverlays(config, overlays) {
       }
     }
   }
+
+  // Per-chart-type dataset defaults overlays. Parallel to datasetOverlays
+  // above, but targets `config.options.datasets.{type}` instead of
+  // `config.data.datasets[i]`. Needed so that gradients, scriptable color
+  // functions, image point styles, and segment objects set on PureScript's
+  // DatasetDefaults actually reach Chart.js — the JSON encoder emits
+  // `null` for non-serializable forms, and without this merge step those
+  // values would be silently lost at `options.datasets.line`, `bar`, etc.
+  if (overlays.datasetsDefaultsOverlay) {
+    if (!config.options) config.options = {};
+    if (!config.options.datasets) config.options.datasets = {};
+    var ddso = overlays.datasetsDefaultsOverlay;
+    var ddsKeys = Object.keys(ddso);
+    for (var dk = 0; dk < ddsKeys.length; dk++) {
+      var typeKey = ddsKeys[dk];
+      if (!config.options.datasets[typeKey]) {
+        config.options.datasets[typeKey] = {};
+      }
+      Object.assign(config.options.datasets[typeKey], ddso[typeKey]);
+    }
+  }
+
+  // Inline plugins (#24) — top-level config.plugins is the chart
+  // constructor's plugin array, distinct from options.plugins (which
+  // configures built-in plugins). Plugin objects contain function fields
+  // and cannot be JSON-serialized, so they ride through the overlay path
+  // and get assigned to the live config here.
+  if (overlays.plugins) {
+    config.plugins = overlays.plugins;
+  }
 }
 
 export const createChartWithCallbacksImpl = function (
@@ -207,6 +237,63 @@ export const getElementsAtEventForModeImpl = function (
   useFinalPosition,
 ) {
   return chart.getElementsAtEventForMode(event, mode, options, useFinalPosition);
+};
+
+export const toggleDataVisibilityImpl = function (chart, index) {
+  chart.toggleDataVisibility(index);
+};
+
+export const getDataVisibilityImpl = function (chart, index) {
+  return chart.getDataVisibility(index);
+};
+
+export const getActiveElementsImpl = function (chart) {
+  return chart.getActiveElements();
+};
+
+export const setActiveElementsImpl = function (chart, active) {
+  chart.setActiveElements(active);
+};
+
+export const isPluginEnabledImpl = function (chart, pluginId) {
+  return chart.isPluginEnabled(pluginId);
+};
+
+export const getSortedVisibleDatasetMetasImpl = function (chart) {
+  return chart.getSortedVisibleDatasetMetas();
+};
+
+// #25 — Chart.js static registration / lookup APIs
+
+// Chart.register and Chart.unregister are variadic (...items). The PS
+// side passes a single Array Foreign which we spread into the call so
+// each entry is treated as a separate component to register.
+export const chartRegisterImpl = function (items) {
+  Chart.register.apply(Chart, items);
+};
+
+export const chartUnregisterImpl = function (items) {
+  Chart.unregister.apply(Chart, items);
+};
+
+// Chart.getChart returns the Chart instance bound to the given canvas
+// element (or canvas id string), or undefined if no chart exists. The
+// PS wrapper converts undefined → Nullable.null → Nothing via
+// Data.Nullable.toMaybe.
+export const getChartByElementImpl = function (el) {
+  var result = Chart.getChart(el);
+  return result === undefined ? null : result;
+};
+
+export const getChartByCanvasIdImpl = function (canvasId) {
+  var result = Chart.getChart(canvasId);
+  return result === undefined ? null : result;
+};
+
+// Chart.registry is a static getter exposing the global registry
+// object. Returned as Foreign — consumers inspect via Foreign ops.
+export const chartRegistryImpl = function () {
+  return Chart.registry;
 };
 
 export const updateChartWithCallbacksImpl = function (

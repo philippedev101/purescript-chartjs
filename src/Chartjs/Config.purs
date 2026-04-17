@@ -5,7 +5,7 @@ module Chartjs.Config
 
 import Prelude (map, ($), (<<<), (<>))
 
-import Chartjs.Types (AngleLinesConfig, AnimationConfig, AnimationPropertyConfig, AnimationPropertySetting(..), AnimationSetting(..), AnimationValue(..), AnimationsConfig, ArcElementConfig, BarBorderRadius(..), BarBorderWidth(..), BarElementConfig, BarThickness(..), BorderSkipped(..), ChartConfig, ChartOptions, Clip(..), Color(..), ColorsPluginOptions, Cutout(..), DataPoint(..), Dataset, DatasetCommonRow, DatasetDefaults, DatasetsDefaults, DecimationConfig, ElementsConfig, Fill(..), FillerConfig, Font, FontWeight(..), GridConfig, Indexable(..), InteractionConfig, IsoWeekday(..), Label(..), LayoutConfig, LegendConfig, LegendLabelsConfig, LegendTitleConfig, LineElementConfig, LineHeight(..), Padding(..), ParsingConfig, PluginsConfig, PointElementConfig, PointLabelsConfig, PointStyle(..), Radius, ScaleBorderConfig, ScaleConfig, ScaleDisplay(..), ScaleMinMax(..), ScaleTitleConfig, SpanGaps(..), Stacked(..), Stepped(..), TicksConfig, TimeConfig, TitleConfig, TitleText(..), TooltipConfig, TransitionConfig, TransitionsConfig, animationTypeToString, axisToString, borderAlignToString, borderSkippedToString, capStyleToString, chartTypeToString, cubicInterpolationModeToString, decimationAlgorithmToString, drawTimeToString, easingToString, interactionModeToString, joinStyleToString, pointStyleToString, positionToString, scaleTypeToString, textAlignToString, timeUnitToString)
+import Chartjs.Types (AngleLinesConfig, AnimationConfig, AnimationPropertyConfig, AnimationPropertySetting(..), AnimationSetting(..), AnimationValue(..), AnimationsConfig, ArcElementConfig, BarBorderRadius(..), BarBorderWidth(..), BarElementConfig, BarThickness(..), BorderSkipped(..), ChartConfig, ChartOptions, Clip(..), Color(..), ColorsPluginOptions, Cutout(..), DataPoint(..), Dataset, DatasetCommonRow, DatasetDefaults, DatasetsDefaults, DecimationConfig, ElementsConfig, Fill(..), FillerConfig, Font, FontWeight(..), GridConfig, Indexable(..), InteractionConfig, IsoWeekday(..), Label(..), LayoutConfig, LegendConfig, LegendLabelsConfig, LegendTitleConfig, LineElementConfig, LineHeight(..), Padding(..), ParsingConfig, PluginsConfig, PointElementConfig, PointLabelsConfig, PointStyle(..), Radius, ScaleBorderConfig, ScaleConfig, ScaleDisplay(..), ScaleMinMax(..), ScaleTitleConfig, Scriptable(..), ScriptableIndexable(..), SpanGaps(..), Stacked(..), Stepped(..), TicksConfig, TimeConfig, TitleConfig, TitleText(..), TooltipConfig, TransitionConfig, TransitionsConfig, animationTypeToString, axisToString, borderAlignToString, borderSkippedToString, capStyleToString, chartTypeToString, cubicInterpolationModeToString, decimationAlgorithmToString, drawTimeToString, easingToString, interactionModeToString, joinStyleToString, pointStyleToString, positionToString, scaleTypeToString, textAlignToString, timeUnitToString)
 import Data.Argonaut.Core (Json)
 import Data.Argonaut.Core as Json
 import Data.Array (catMaybes)
@@ -54,21 +54,21 @@ datasetCommonFields
   -> Array (Maybe (Tuple String Json))
 datasetCommonFields ds =
   [ opt "parsing" parsingToJson ds.parsing
-  -- Common styling
-  , optI "backgroundColor" colorToJson ds.backgroundColor
-  , optI "borderColor" colorToJson ds.borderColor
-  , optI "borderWidth" barBorderWidthToJson ds.borderWidth
+  -- Common styling (#21: colors, #22: borderWidth)
+  , optSI "backgroundColor" colorToJson ds.backgroundColor
+  , optSI "borderColor" colorToJson ds.borderColor
+  , optSI "borderWidth" barBorderWidthToJson ds.borderWidth
   , optB "hidden" ds.hidden
   , opt "order" (Json.fromNumber <<< toNumber) ds.order
   , optS "stack" ds.stack
   , opt "clip" clipToJson ds.clip
   , opt "indexAxis" (Json.fromString <<< axisToString) ds.indexAxis
-  -- Hover common
-  , optI "hoverBackgroundColor" colorToJson ds.hoverBackgroundColor
-  , optI "hoverBorderColor" colorToJson ds.hoverBorderColor
-  , optI "hoverBorderWidth" Json.fromNumber ds.hoverBorderWidth
-  -- Line / Radar
-  , opt "fill" fillToJson ds.fill
+  -- Hover common (#22: hoverBorderWidth)
+  , optSI "hoverBackgroundColor" colorToJson ds.hoverBackgroundColor
+  , optSI "hoverBorderColor" colorToJson ds.hoverBorderColor
+  , optSI "hoverBorderWidth" Json.fromNumber ds.hoverBorderWidth
+  -- Line / Radar (#22: fill scriptable)
+  , optSc "fill" fillToJson ds.fill
   , optN "tension" ds.tension
   , opt "cubicInterpolationMode" (Json.fromString <<< cubicInterpolationModeToString) ds.cubicInterpolationMode
   , opt "stepped" steppedToJson ds.stepped
@@ -83,57 +83,61 @@ datasetCommonFields ds =
   , opt "hoverBorderDash" numArrayToJson ds.hoverBorderDash
   , optN "hoverBorderDashOffset" ds.hoverBorderDashOffset
   , optI "hoverBorderJoinStyle" (Json.fromString <<< joinStyleToString) ds.hoverBorderJoinStyle
-  -- Point
-  , optI "pointStyle" pointStyleToJson ds.pointStyle
-  , optI "pointRadius" Json.fromNumber ds.pointRadius
-  , optI "pointBackgroundColor" colorToJson ds.pointBackgroundColor
-  , optI "pointBorderColor" colorToJson ds.pointBorderColor
-  , optI "pointBorderWidth" Json.fromNumber ds.pointBorderWidth
-  , optI "pointHitRadius" Json.fromNumber ds.pointHitRadius
-  , optI "pointRotation" Json.fromNumber ds.pointRotation
+  -- Point (#22: all point sizing/rotation now scriptable)
+  , optSI "pointStyle" pointStyleToJson ds.pointStyle
+  , optSI "pointRadius" Json.fromNumber ds.pointRadius
+  , optSI "pointBackgroundColor" colorToJson ds.pointBackgroundColor
+  , optSI "pointBorderColor" colorToJson ds.pointBorderColor
+  , optSI "pointBorderWidth" Json.fromNumber ds.pointBorderWidth
+  , optSI "pointHitRadius" Json.fromNumber ds.pointHitRadius
+  , optSI "pointRotation" Json.fromNumber ds.pointRotation
   -- Point hover
-  , optI "pointHoverRadius" Json.fromNumber ds.pointHoverRadius
-  , optI "pointHoverBackgroundColor" colorToJson ds.pointHoverBackgroundColor
-  , optI "pointHoverBorderColor" colorToJson ds.pointHoverBorderColor
-  , optI "pointHoverBorderWidth" Json.fromNumber ds.pointHoverBorderWidth
-  -- Bar
+  , optSI "pointHoverRadius" Json.fromNumber ds.pointHoverRadius
+  , optSI "pointHoverBackgroundColor" colorToJson ds.pointHoverBackgroundColor
+  , optSI "pointHoverBorderColor" colorToJson ds.pointHoverBorderColor
+  , optSI "pointHoverBorderWidth" Json.fromNumber ds.pointHoverBorderWidth
+  -- Bar (#22: borderSkipped, borderRadius, inflateAmount, base, hoverBorderRadius)
   , optN "barPercentage" ds.barPercentage
   , optN "categoryPercentage" ds.categoryPercentage
   , opt "barThickness" barThicknessToJson ds.barThickness
   , optN "maxBarThickness" ds.maxBarThickness
   , optN "minBarLength" ds.minBarLength
-  , optI "borderSkipped" borderSkippedToJson ds.borderSkipped
-  , optI "borderRadius" barBorderRadiusToJson ds.borderRadius
-  , optI "inflateAmount" Json.fromNumber ds.inflateAmount
+  , optSI "borderSkipped" borderSkippedToJson ds.borderSkipped
+  , optSI "borderRadius" barBorderRadiusToJson ds.borderRadius
+  , optSI "inflateAmount" Json.fromNumber ds.inflateAmount
   , optB "grouped" ds.grouped
-  , optI "base" Json.fromNumber ds.base
+  , optSI "base" Json.fromNumber ds.base
   , optB "skipNull" ds.skipNull
   -- Bar hover
-  , optI "hoverBorderRadius" barBorderRadiusToJson ds.hoverBorderRadius
-  -- Pie / Doughnut
+  , optSI "hoverBorderRadius" barBorderRadiusToJson ds.hoverBorderRadius
+  -- Pie / Doughnut (#22: rotation, offset, hoverOffset)
   , optN "circumference" ds.circumference
-  , optI "rotation" Json.fromNumber ds.rotation
-  , optI "offset" Json.fromNumber ds.offset
+  , optSI "rotation" Json.fromNumber ds.rotation
+  , optSI "offset" Json.fromNumber ds.offset
   , optN "spacing" ds.spacing
-  , optI "hoverOffset" Json.fromNumber ds.hoverOffset
+  , optSI "hoverOffset" Json.fromNumber ds.hoverOffset
   , optN "weight" ds.weight
-  -- Arc
-  , optI "borderAlign" (Json.fromString <<< borderAlignToString) ds.borderAlign
-  -- PolarArea
-  , optI "circular" Json.fromBoolean ds.circular
+  -- Arc (#22: borderAlign)
+  , optSI "borderAlign" (Json.fromString <<< borderAlignToString) ds.borderAlign
+  -- PolarArea (#22: circular)
+  , optSI "circular" Json.fromBoolean ds.circular
   , optN "angle" ds.angle
-  -- Bubble
-  , optI "radius" Json.fromNumber ds.radius
-  , optI "hitRadius" Json.fromNumber ds.hitRadius
-  , optI "hoverRadius" Json.fromNumber ds.hoverRadius
+  -- Bubble (#22: radius, hitRadius, hoverRadius)
+  , optSI "radius" Json.fromNumber ds.radius
+  , optSI "hitRadius" Json.fromNumber ds.hitRadius
+  , optSI "hoverRadius" Json.fromNumber ds.hoverRadius
   -- Animation overrides (dataset-level)
   , opt "animation" animationSettingToJson ds.animation
   , opt "animations" animationsConfigToJson ds.animations
   , opt "transitions" transitionsConfigToJson ds.transitions
-  -- Misc
-  , optI "drawActiveElementsOnTop" Json.fromBoolean ds.drawActiveElementsOnTop
+  -- Misc (#22: drawActiveElementsOnTop)
+  , optSI "drawActiveElementsOnTop" Json.fromBoolean ds.drawActiveElementsOnTop
   , optS "xAxisID" ds.xAxisID
   , optS "yAxisID" ds.yAxisID
+  -- Third-party plugins (#28). Foreign values pass through unsafeCoerce
+  -- because the config object is handed to Chart.js directly (no
+  -- JSON.stringify), so function-typed fields survive as-is.
+  , opt "datalabels" unsafeCoerce ds.datalabels
   ]
 
 datasetDefaultsToJson :: DatasetDefaults -> Json
@@ -219,6 +223,7 @@ pluginsToJson p =
     , opt "decimation" decimationToJson p.decimation
     , opt "filler" fillerToJson p.filler
     , opt "colors" colorsPluginToJson p.colors
+    , opt "datalabels" unsafeCoerce p.datalabels
     ]
 
 colorsPluginToJson :: ColorsPluginOptions -> Json
@@ -840,6 +845,24 @@ indexableToJson f = case _ of
   Single a -> f a
   PerItem arr -> Json.fromArray (map f arr)
 
+-- | `ScriptableIndexable` value to JSON. `SIVal` emits a scalar, `SIArray`
+-- | emits an array, and `SIFn` emits `null` — the real value is installed
+-- | by `mergeOverlays` in `FFI.js` via `Chartjs.Colors.extractDatasetOverlay`,
+-- | which routes the wrapped closure onto the config before `new Chart()`.
+scriptableIndexableToJson :: forall a. (a -> Json) -> ScriptableIndexable a -> Json
+scriptableIndexableToJson f = case _ of
+  SIVal a -> f a
+  SIArray arr -> Json.fromArray (map f arr)
+  SIFn _ -> Json.jsonNull
+
+-- | `Scriptable` (non-indexable) value to JSON. `SVal` passes through the
+-- | encoder, `SFn` emits `null` for the same reason `SIFn` does — the
+-- | overlay merge replaces the null with the live JS closure.
+scriptableToJson :: forall a. (a -> Json) -> Scriptable a -> Json
+scriptableToJson f = case _ of
+  SVal a -> f a
+  SFn _ -> Json.jsonNull
+
 numArrayToJson :: Array Number -> Json
 numArrayToJson = Json.fromArray <<< map Json.fromNumber
 
@@ -862,3 +885,14 @@ optB key = opt key Json.fromBoolean
 -- | Optional indexable field.
 optI :: forall a. String -> (a -> Json) -> Maybe (Indexable a) -> Maybe (Tuple String Json)
 optI key f = opt key (indexableToJson f)
+
+-- | Optional scriptable-indexable field (#21). `SIFn` values serialize
+-- | as `null`; the overlay merge replaces them with the real JS closure
+-- | before Chart.js reads the config.
+optSI :: forall a. String -> (a -> Json) -> Maybe (ScriptableIndexable a) -> Maybe (Tuple String Json)
+optSI key f = opt key (scriptableIndexableToJson f)
+
+-- | Optional scriptable (non-indexable) field (#22). Same null-for-SFn
+-- | treatment as optSI.
+optSc :: forall a. String -> (a -> Json) -> Maybe (Scriptable a) -> Maybe (Tuple String Json)
+optSc key f = opt key (scriptableToJson f)
